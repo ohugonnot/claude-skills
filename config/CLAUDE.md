@@ -37,6 +37,10 @@
 **Jamais de tiret cadratin (—)** : c'est la signature visuelle d'un texte généré. Couper la phrase, ou employer deux-points, parenthèses, virgules.
 **Fluide et humain** : des phrases qui s'enchaînent, pas d'incises décoratives ni de formules de plaquette. Test : lire à voix haute, et réécrire si ça ne sonne pas comme quelqu'un qui parle.
 **Un texte d'interface se conjugue au bon temps** : une popup de confirmation annonce ce qui *va* se passer, pas ce qui est déjà fait.
+**Ticket de backlog = écrit pour un enfant intelligent** : mots simples, phrases courtes, une idée par ligne, aucun jargon ni contexte de session non expliqué. Une ligne qui n'apporte pas de fait part.
+**Le pourquoi d'abord** : juste après le résumé, ce que le ticket corrige ou permet, qui est touché, ce que coûte de ne rien faire. C'est ce qui permet de le classer et de le prioriser sans poser de question.
+**Un ticket = un résultat livrable seul**, titré `zone: sous-zone: résultat` pour qu'il se range dans une epic d'un coup d'œil. Deux résultats → deux tickets.
+**Avant de créer ou réécrire un ticket** : relecture aveugle notée en boucle avec la grille du skill `issue-mr`, même quand je crée le ticket sans le skill.
 
 **Confidentialité du métier et du privé** : tout texte destiné à être publié (site, articles, fiches, cours, commits, réponses partagées) ne révèle aucun nom d'employeur ou de client, aucun produit, architecture, donnée, chiffre ou outil interne, aucune contrainte propre à une entreprise, rien de privé. Les exemples tirés du métier d'Odilon restent génériques et déjà publics (techno, pratique, CV public). Test : « cela pourrait-il figurer sur le CV public ? » Un contexte vu en session ou dans le code d'un projet pro n'est pas public pour autant. Un doute vaut un refus.
 

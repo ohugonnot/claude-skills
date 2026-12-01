@@ -7,7 +7,7 @@ argument-hint: "<task description> [--analyse] [--issue-only]"
 
 # Issue + Branche + MR/PR
 
-**skill_version : 2.0.4** (historique : `CHANGELOG.md` — fusion de 4 copies projet divergentes). Transforme une description de tâche en issue bien formée + branche + MR/PR, sur GitLab (`glab`) ou GitHub (`gh`). **Comportement global, données projet découvertes** : aucun label, branche cible ou scope n'est codé en dur — tout vient du repo courant (CLI, git, CLAUDE.md) et passe par une validation user.
+**skill_version : 2.1.0** (historique : `CHANGELOG.md` — fusion de 4 copies projet divergentes). Transforme une description de tâche en issue bien formée + branche + MR/PR, sur GitLab (`glab`) ou GitHub (`gh`). **Comportement global, données projet découvertes** : aucun label, branche cible ou scope n'est codé en dur — tout vient du repo courant (CLI, git, CLAUDE.md) et passe par une validation user.
 
 La tâche : $ARGUMENTS
 
@@ -26,30 +26,65 @@ Logger : `[mode] <plateforme> · <ISOLER (N fichiers)|SCAFFOLD> · base origin/<
 
 ## Étape 1 — Mode ANALYSE (sur `--analyse`, tâche floue, ou pont feature-loop)
 
-Déclencheurs : flag `--analyse` ; OU la description rate ≥ 2 points du test de clarté (quoi / pourquoi / périmètre exclu) ; OU invocation depuis le pont feature-loop (Étape 1 de feature-loop, spec vague). Sinon, sauter à l'Étape 2 avec un corps d'issue simple (contexte + attendu).
+Déclencheurs : flag `--analyse` ; OU la description rate ≥ 2 points du test de clarté (quoi / pourquoi / périmètre exclu) ; OU invocation depuis le pont feature-loop (Étape 1 de feature-loop, spec vague). Sinon, sauter à l'Étape 2 avec un corps d'issue court : **Résumé** (une phrase), **Pourquoi**, **Constat**, **Attendu**, **Fini quand**.
 
 1. **Explorer le code** concerné par la tâche (zones touchées, état actuel, contraintes). Fichier > 200 lignes ou exploration large → déléguer à un agent (`Agent`, tier rapide/standard) et ne remonter que la synthèse.
 2. **Trancher la conception avec l'user** : regrouper les vraies questions ouvertes (choix d'approche, périmètre, trade-offs) en UNE `AskUserQuestion` multi-questions (max 3) — pas un interrogatoire au fil de l'eau. À valeur égale, recommander l'option qui laisse le système le plus facile à changer (boussole ETC). Chaque question porte une réponse recommandée par défaut (jamais un choix ouvert sec) ; ne pas trancher avant d'avoir présenté son parti.
 3. **Produire le corps d'issue structuré** :
+   - **Résumé** : une phrase, quoi et pour qui. Elle suffit à ranger le ticket dans une epic.
+   - **Pourquoi** (toujours en deuxième, jamais omis) : ce que le ticket corrige ou permet, qui est touché (client, équipe, prod), combien et à quelle fréquence si on le sait, ce qui se passe si on ne fait rien. C'est ce bloc qui donne la priorité.
    - **Constat** — ce qui existe / ce qui pose problème (avec refs `file:line` si utile)
-   - **Pourquoi** — la valeur du changement
    - **Périmètre** — inclus ET exclu, explicitement
    - **Plan** — esquisse d'implémentation par zone (pas du code)
    - **Risques / questions tranchées** — les décisions prises en 2. et leurs raisons
+   - **Fini quand** : le critère vérifiable du dehors (test, commande, écran observé).
 
 Ce format rend l'issue directement consommable comme SPEC par un skill d'implémentation (`feature-loop --issue=N` chez qui l'a) — et reste la bonne forme d'issue même sans. Logger `[analyse] exploration faite, K questions tranchées, issue structurée prête`.
 
 ## Étape 2 — Métadonnées (découverte, zéro hardcode)
 
-1. **Titre d'issue court** — ~8 mots max, lowercase, descriptif (ex. « fix login redirect on expired session »).
+1. **Titre d'issue court** — ~8 mots max après la zone, lowercase, descriptif, préfixé par la zone si le projet le fait (`git log` / `issue list` : `zone: sous-zone: résultat`). Ex. « auth: login: redirect to the asked page after an expired session ». Le titre dit le résultat attendu, pas la tâche.
 2. **Labels** — `glab label list` / `gh label list` (ou la liste déjà connue via le CLAUDE.md projet) → choisir 1+ label de zone pertinent ; si un schéma `Category::*` existe, en choisir **exactement un** (Bug/Feature/Chore/…). **Ne jamais inventer un label absent de la liste** (échec silencieux).
 3. **Titre conventionnel MR/PR** — `type(scope): description` ; types : `feat|fix|chore|refactor|docs|style|test|ci|perf` ; **scope déduit des commits récents** (`git log --oneline -30` : réutiliser les scopes en usage) et du CLAUDE.md ; description impérative, lowercase, sans point final.
 4. **Nom de branche** — `<issue-number>-<slug-du-titre>` (ex. `123-fix-login-redirect`) — convention reconnue par `feature-loop --issue=N`.
 5. **Langue** — celle des issues existantes du projet (`glab issue list` / `gh issue list` sur 2-3 titres) ; à défaut, la langue de la description fournie.
 
+## Étape 2b — Relire et noter le ticket, en boucle (OBLIGATOIRE)
+
+Le ticket doit se lire comme s'il était écrit pour un enfant intelligent : quelqu'un de vif qui ne sait rien du projet ni de la conversation. Après le titre et les deux premières lignes, le lecteur sait à quoi sert le ticket, ce qu'il corrige, dans quelle epic il va et quelle priorité lui donner.
+
+**Règles d'écriture**
+- Le pourquoi d'abord : ce qui est cassé ou manque, qui en souffre, ce que coûte l'attente. Le comment vient après, et plus court.
+- Mots simples, phrases courtes, une idée par ligne. Un terme métier ou technique non évident s'explique en une demi-phrase à sa première apparition.
+- Chaque ligne apporte un fait. Pas de redite entre sections, pas de formule de politesse, pas de « comme discuté » ni « l'option B » : le lecteur n'était pas là.
+- Exact plutôt qu'approximatif : chiffres, noms de route, de champ, d'écran, comportement avant et après.
+- Un ticket = un résultat livrable seul. Deux résultats → proposer deux tickets. Les dépendances se nomment par leur numéro.
+- Section vide ou sans objet : la supprimer, ne pas écrire « N/A ».
+- Pas de tiret cadratin.
+
+**Grille (note sur 10 par critère)**
+
+| Critère | 10/10 quand |
+|---|---|
+| Utilité | Le ticket dit ce qu'il corrige ou permet, pour qui, et ce que coûte de ne rien faire : on lui donne une priorité sans demander. |
+| Clarté | Un nouveau venu dit quoi et pourquoi après 30 s de lecture, sans poser de question. |
+| Densité | Aucune ligne ne se supprime sans perte d'information. |
+| Précision | Comportement attendu, périmètre exclu et critère « fini quand » sont vérifiables. |
+| Fluidité | Se lit à voix haute sans buter ; les phrases s'enchaînent. |
+| Rangement | Un seul résultat ; le titre et le résumé suffisent à choisir l'epic. |
+
+**Boucle**
+1. Lancer un sous-agent **neuf** (modèle intermédiaire, ex. `sonnet`), qui ne reçoit QUE le titre, le corps et la grille ci-dessus. Pas le contexte de la conversation : c'est lui le nouveau venu. Il rend, par critère, la note, la ligne fautive citée et la correction proposée, puis les questions qu'il se pose encore et les lignes à supprimer.
+2. Appliquer les corrections justes, écarter les autres avec leur raison (une correction qui invente un fait est fausse).
+3. Recommencer avec un sous-agent neuf tant qu'un critère est < 9. Arrêt aussi après 3 passes, ou si une passe ne change plus rien.
+
+Le sous-agent propose aussi l'epic et la priorité qu'il donnerait : s'il hésite ou se trompe, c'est le Pourquoi qu'il faut réécrire.
+
+Logger `[relecture] passe K : utilité X · clarté X · densité X · précision X · fluidité X · rangement X` et montrer la dernière ligne à l'Étape 3. Un ticket qu'on réécrit après coup (commentaires, conception tranchée) repasse par cette boucle.
+
 ## Étape 3 — Validation user (OBLIGATOIRE avant toute création)
 
-Présenter via `AskUserQuestion` : titre d'issue, labels, titre MR/PR, branche cible, mode (ISOLER/SCAFFOLD), corps d'issue (résumé si long). Options : valider / ajuster / **issue seulement** (équivaut à `--issue-only`).
+Présenter via `AskUserQuestion` : titre d'issue, labels, titre MR/PR, branche cible, mode (ISOLER/SCAFFOLD), corps d'issue en entier, notes de la dernière relecture (Étape 2b). Options : valider / ajuster / **issue seulement** (équivaut à `--issue-only`).
 
 En **Mode ISOLER**, inclure dans cette même validation : la **liste des fichiers** à embarquer (exclure les artefacts non liés — screenshots, dumps, fichiers générés) et le **message de commit**. Ne committer qu'après cet accord (respecte l'interdit « git add/commit sans permission explicite »).
 

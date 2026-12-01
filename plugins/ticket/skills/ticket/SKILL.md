@@ -14,7 +14,7 @@ argument-hint: "<numéro ou lien du ticket | description> [--trivial]"
 
 # Ticket : de la description à la MR prouvée
 
-**skill_version : 1.3.3** (historique : `CHANGELOG.md`).
+**skill_version : 1.3.5** (historique : `CHANGELOG.md`).
 
 Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge puis vert, une capture lue, un tour de revue qui ne change plus rien. Jamais quand « ça a l'air de marcher ». Ce skill est léger exprès : il enchaîne des outils qui existent (`/issue-mr`, `/senior-review --loop`, `/branch-wrap-up`, chacun si disponible) et ne fait lui-même que l'orchestration et les vérifications.
 
@@ -49,7 +49,7 @@ Tout le reste suit le déroulé complet. Dans le doute, annoncer le choix en une
 ## 3. Déroulé complet
 
 ### 3.1 Lire le ticket ET le code qu'il touche
-- Lire le ticket **avec ses commentaires** (`glab issue view N --comments`, `gh issue view N --comments`) : les décisions prises après coup y sont. Une consigne orale qui contredit le ticket : réécrire le ticket et la description de MR avant de coder.
+- Lire le ticket **avec ses commentaires** (`glab issue view N --comments`, `gh issue view N --comments`) : les décisions prises après coup y sont. Une consigne orale qui contredit le ticket : réécrire le ticket et la description de MR avant de coder. Toute réécriture du ticket suit les règles et la boucle de relecture notée de `issue-mr` (Étape 2b), pourquoi en tête.
 - Lire le code sur la **base à jour** (`git fetch`, comparer à `origin/<branche par défaut>`, jamais une branche locale périmée).
 - Une version concurrente poussée sur la branche du ticket pendant le travail : la comparer à la nôtre avant d'aller plus loin, partir du sommet poussé et porter nos ajouts par-dessus (un commit de plus, jamais une réécriture), garder ses fichiers intacts sauf ce qu'on améliore vraiment.
 - Un ticket décrit une intention datée : chercher si une partie est déjà faite ailleurs (`grep` du symbole, `git log -S`). Une mesure qui invalide un point du ticket : ne pas le coder, écrire pourquoi dans la MR.
@@ -94,6 +94,7 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 
 ### 3.6 Vérifier soi-même, jamais sur parole
 - `git diff --stat`, puis lecture ciblée du diff. Supprimer les sondes jetables restées dans l'arbre, puis `git diff <base> | grep -nE '^\+.*(fmt\.Print|log\.Print.*DEBUG|console\.log|t\.Skip|nolint)'` : chaque occurrence se justifie ou sort.
+- Un `replace_all` sur un texte répété (commentaire, libellé) se borne au contexte voulu : relire le diff de chaque occurrence touchée, une phrase identique ailleurs n'a pas forcément la même vérité.
 - Relancer **soi-même** la gate du dépôt une fois, en fin de lot : build, lint, tests des paquets touchés, suite large (des tests anciens peuvent encoder le bug : les inverser sur le nouveau contrat, jamais les neutraliser).
 - Une gate verte dit ce qu'elle a exercé (nombre de tests) : ne jamais tronquer sa sortie par `head`, filtrer les lignes `ok`/`FAIL` et compter les deux.
 - **Mutation inverse** : annuler le correctif doit faire rougir le test **sur une assertion**, pas à la compilation. Copier le fichier hors du dépôt, muter, restaurer par `cp`, vérifier par `diff -q`. Jamais `git checkout -- <fichier>` sur un fichier non commité : il efface le correctif avec la mutation.
@@ -109,6 +110,7 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 - Le brief des relecteurs leur interdit de modifier les sources ; après chaque tour, comparer `git diff --stat` à l'état laissé. Sans `senior-review` : un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent), même règle d'arrêt.
 - Un bloquant ou un important : correctif par l'exécutant, puis tour suivant sur le delta. Un finding qui change la conception repasse par un plan court.
 - **Pas de tour suivant tant qu'un important du tour précédent reste ouvert.**
+- Branche empilée : avant chaque tour, `git fetch` de la base et vérifier qu'elle n'a pas avancé ; si oui, l'intégrer d'abord (merge, gate relancée), sinon le tour relit un état qui ne partira pas.
 - **Arrêt** : premier tour sans bloquant, sans important ouvert, **et sans modification du code de production**. Un delta qui ne touche que des tests clôt la boucle seulement si une mutation exécutée prouve que ces tests attrapent le défaut ; sinon le tour est dû. Annoncer la sévérité tour par tour (bloquant, important, mineur, rien) plutôt qu'affirmer « fini ».
 - Livrable avec un mode d'emploi (runbook, script, README) : un dernier tour aveugle « je suis un autre dev, sur ma machine, je suis le mode d'emploi », sur un autre modèle que l'auteur.
 - Au **tour 5** sans convergence : s'arrêter et remonter à l'utilisateur l'état, le coût cumulé et ce qui ne converge pas.
