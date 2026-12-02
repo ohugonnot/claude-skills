@@ -161,6 +161,10 @@ class LogRunTest(unittest.TestCase):
         self.run_cmd("log", *empty, "--verdict", "approve")
         _, out, _ = self.run_cmd("last")
         self.assertTrue(json.loads(out)["same_diff"])
+        # A confirmation launches no reviewer by design: a failed gate replay stays confirmable.
+        self.run_cmd("log", *without(empty, "--tier"), "--tier", "confirmation", "--verdict", "request-changes")
+        _, out, _ = self.run_cmd("last")
+        self.assertTrue(json.loads(out)["same_diff"])
 
     def test_uncommitted_fix_between_base_rounds_is_not_same_diff(self):
         self.commit("b.txt", "x\n")

@@ -13,9 +13,9 @@ Exit 1 when a check fails, 2 on a usage error. What it checks:
   that plugin's SKILL.md or of the citing file itself;
 - evals: a `tool_used` grader can pass; `min` defaults to 1, so `max: 0` without
   `min: 0` fails every run;
-- bench: the newest CHANGELOG entry of a benched skill (BENCHED), when it is a
-  minor or major release (x.y.0), says what the recall bench gave, or why it was
-  not replayed: it names the bench ("banc");
+- bench: the newest minor or major entry (x.y.0) of a benched skill's CHANGELOG
+  (BENCHED) gives the recall bench figure ("banc ... N/M" or "N sur M"), or says
+  why it was not replayed ("banc non rejoué");
 - new text: compared file by file with the base version, a changed or untracked
   file must not hold more em dashes, nor more words of the private denylist, than
   before; file names are scanned too. The denylist lives outside this public repo
@@ -177,8 +177,13 @@ def check_bench(root=ROOT):
         entries = re.findall(r"^- \*\*(" + VERSION + r")\*\*(.*)$", changelog.read_text(), re.M)
         if not entries:
             continue
-        version, text = max(entries, key=lambda entry: tuple(map(int, entry[0].split("."))))
-        if version.endswith(".0") and "banc" not in text.lower():
+        minors = [entry for entry in entries if entry[0].endswith(".0")]
+        if not minors:
+            continue
+        version, text = max(minors, key=lambda entry: tuple(map(int, entry[0].split("."))))
+        said = text.lower()
+        if not ("banc non rejou" in said
+                or ("banc" in said and re.search(r"\d+\s*(?:/|sur)\s*\d+", said))):
             failures.append(f"{name}: CHANGELOG {version} does not say what the recall bench gave "
                             "(\"Banc ... : N/M\") nor why it was not replayed (\"banc non rejoué : ...\")")
     return failures

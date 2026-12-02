@@ -68,10 +68,6 @@ class CheckEvalsTest(unittest.TestCase):
                 check_release.check_evals(Path("/nonexistent"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CheckBenchTest(unittest.TestCase):
     def failures_for(self, changelog):
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,4 +87,17 @@ class CheckBenchTest(unittest.TestCase):
         self.assertEqual(self.failures_for("- **2.1.0** : new rule. Banc non rejoué : texte seul.\n"), [])
 
     def test_patch_release_needs_no_bench(self):
-        self.assertEqual(self.failures_for("- **2.1.1** : typo.\n\n- **2.1.0** : old rule.\n"), [])
+        self.assertEqual(self.failures_for("- **2.1.1** : typo.\n\n- **2.1.0** : rule. Banc quick : 3/3.\n"), [])
+
+    def test_a_patch_does_not_hide_a_minor_without_bench(self):
+        failures = self.failures_for("- **2.1.1** : typo.\n\n- **2.1.0** : new rule.\n")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("2.1.0", failures[0])
+
+    def test_naming_the_bench_without_a_figure_fails(self):
+        self.assertEqual(len(self.failures_for("- **2.1.0** : rule, banc lancé.\n")), 1)
+        self.assertEqual(self.failures_for("- **2.1.0** : rule. Banc : 18 sur 21.\n"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

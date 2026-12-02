@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.35.1** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.35.2** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -114,7 +114,7 @@ Findings non prouvés → **drop silencieux** (ou rétrogradés en `low confiden
 ## Étape 5 — Synthèse calibrée (dédup + calibration)
 
 1. **Dédup** cross-dimensions (même `file:line` / même cause).
-2. **Bloquant incertain** : un bloquant que la gate n'a ni prouvé ni écarté est **présenté à l'utilisateur** avec ce qui manque pour trancher, jamais tranché seul : en 🔴 marqué « non prouvé », compté dans `confirmed`, et ce que l'utilisateur en décide passe par `--fixed`/`--rejected`. Pas de panel de réfutation : en novembre et décembre 2026, le panel a réfuté 1 finding sur 1 957 levés, la gate fait déjà ce tri. Un réfuteur ponctuel prescrit par une leçon reste permis : lancé en `blind-reviewer`, il compte dans le plafond, et ce qu'il écarte se compte avec `--refuted-panel`.
+2. **Bloquant incertain** : un bloquant que la gate n'a ni prouvé ni écarté est **présenté à l'utilisateur** avec ce qui manque pour trancher, jamais tranché seul : seule exception au drop de l'Étape 4, il paraît en 🔴 marqué « non prouvé », mais compte dans `--dropped-gate`, puisque la gate ne l'a pas prouvé. Pas de panel de réfutation : en novembre et décembre 2026, le panel a réfuté 1 finding sur 1 957 levés, la gate fait déjà ce tri. Un réfuteur ponctuel prescrit par une leçon reste permis : lancé en `blind-reviewer`, il compte dans le plafond, et ce qu'il écarte se compte avec `--refuted-panel`.
 3. **Calibration** : confiance finale par finding ; sous le seuil → `low confidence`. **Tiers de sévérité** : 🔴 bloquant (vrai merge-blocker) / 🟡 important / 🔵 nit·suggestion / 👍 praise (1-2 max). Mapping déterministe quand possible (MUST→bloquant, SHOULD→important, MAY→suggestion). **Cap nits ≤ 5 inline**, le reste en compte résumé.
 
 Logger `[calib] 🔴N 🟡N 🔵N`.
