@@ -465,21 +465,36 @@ class LogRunTest(unittest.TestCase):
             {"agent": "slow", "model": "claude-opus-5-5", "tokens": None, "task": None,
              "read": None, "out": None}])
 
+    def own_transcript(self, agent, *messages):
+        own = os.path.join(self.tmp.name, "session", "subagents", f"agent-{agent}.jsonl")
+        os.makedirs(os.path.dirname(own), exist_ok=True)
+        with open(own, "w", encoding="utf-8") as fh:
+            for message_id, fresh, created, read, output in messages:
+                fh.write(json.dumps({"type": "assistant", "message": {"id": message_id, "usage": {
+                    "input_tokens": fresh, "cache_creation_input_tokens": created,
+                    "cache_read_input_tokens": read, "output_tokens": output}}}) + "\n")
+
     def test_a_reviewer_cost_is_what_its_own_transcript_read(self):
         path = self.write_transcript(
-            *self.launch("2026-10-29T10:00:00.000Z", "dim", "claude-sonnet-5-5", tokens=30))
-        own = os.path.join(self.tmp.name, "session", "subagents", "agent-dim.jsonl")
-        os.makedirs(os.path.dirname(own))
-        with open(own, "w", encoding="utf-8") as fh:
-            # One API message is written once per content block: count it once.
-            for message_id, fresh, read, output in (("m1", 100, 0, 5), ("m1", 100, 0, 5), ("m2", 10, 100, 7)):
-                fh.write(json.dumps({"type": "assistant", "message": {"id": message_id, "usage": {
-                    "input_tokens": fresh, "cache_read_input_tokens": read,
-                    "cache_creation_input_tokens": 0, "output_tokens": output}}}) + "\n")
+            *self.launch("2026-10-29T10:00:00.000Z", "dim", "claude-sonnet-5-5", tokens=30),
+            *self.launch("2026-10-29T10:00:01.000Z", "sec", "claude-opus-5-5", tokens=40))
+        # One API message is written once per content block: count it once.
+        self.own_transcript("dim", ("m1", 100, 0, 0, 5), ("m1", 100, 0, 0, 5), ("m2", 10, 50, 100, 7))
+        self.own_transcript("sec", ("m3", 20, 30, 0, 1))
         code, out, _ = self.run_cmd("log", *COUNTS, "--transcript", path)
-        run = self.rows()[0]["reviewer_runs"][0]
-        self.assertEqual((code, run["read"], run["out"]), (0, 210, 12))
-        self.assertIn("reviewers read 210 context / 12 out", out)
+        dim, sec = self.rows()[0]["reviewer_runs"]
+        self.assertEqual((code, dim["read"], dim["out"], sec["read"], sec["out"]), (0, 260, 12, 50, 1))
+        self.assertIn("reviewers read 310 context / 13 out", out)
+
+    def test_a_missing_reviewer_file_leaves_the_total_unmeasured(self):
+        path = self.write_transcript(
+            *self.launch("2026-10-29T10:00:00.000Z", "dim", "claude-sonnet-5-5", tokens=30),
+            *self.launch("2026-10-29T10:00:01.000Z", "gone", "claude-sonnet-5-5", tokens=40))
+        self.own_transcript("dim", ("m1", 100, 0, 0, 5))
+        code, out, _ = self.run_cmd("log", *COUNTS, "--transcript", path)
+        gone = self.rows()[0]["reviewer_runs"][1]
+        self.assertEqual((code, gone["read"], gone["out"]), (0, None, None))
+        self.assertNotIn("reviewers read", out)
 
     def test_no_transcript_leaves_reviewer_runs_unknown(self):
         code, _, _ = self.run_cmd("log", *COUNTS, "--transcript", os.path.join(self.tmp.name, "none"))
