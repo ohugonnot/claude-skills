@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.32.1** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.32.2** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -98,7 +98,7 @@ Logger `[review:<dim>] N findings (x bloquants, y importants)`.
 
 **Garde de l'arbre autour de chaque fan-out de relecteurs** : `python3 <skill>/scripts/tree_guard.py snap` juste avant de les lancer, `check` dès qu'ils rendent, avant toute commande de l'orchestrateur (le Bash des relecteurs écrit où il veut ; ce qu'elle voit : docstring du script). Les correctifs de l'orchestrateur (`--fix`, boucle) tombent entre un `check` et le `snap` suivant. **Exit 1 = écart non annoncé : arrêter la revue, boucle comprise, et montrer l'écart à l'utilisateur sans rien restaurer soi-même** (lui seul sait ce qui est son travail). Exit 2 (pas un dépôt git) : le dire au rapport.
 
-**Un relecteur qui plante ou rend un retour vide est relancé UNE fois**, neuf et avec le même context pack. Au second échec, sa dimension est déclarée « non couverte » dans le rapport, avec la raison. Le verdict ne devient jamais `approve` sur une dimension silencieuse : l'absence de finding n'est pas une revue propre.
+**Un relecteur qui plante ou rend un retour vide est relancé UNE fois**, neuf et avec le même context pack. Au second échec, sa dimension est déclarée « non couverte » dans le rapport, avec la raison. Un rapport marqué partiel (plafond de tours de l'agent) couvre ce qu'il a vérifié ; la liste de ce qu'il n'a pas vérifié part une fois à un relecteur neuf, sur ce seul périmètre. Cette relance du reste compte dans le plafond de 5 agents du tour (plafond atteint : elle ouvre le tour suivant ; au dernier tour permis d'une boucle, le reste est déclaré « non couvert ») ; elle n'est pas relancée à son tour : partielle, muette ou plantée, le reste est déclaré « non couvert ». Le verdict ne devient jamais `approve` sur une dimension silencieuse : l'absence de finding n'est pas une revue propre.
 
 ## Étape 4 — Gate de vérification ("receipts")
 

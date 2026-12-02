@@ -22,6 +22,10 @@ read git history, execute a throwaway program. It is not a way to write:
 - If a check really needs a tracked file changed, copy it outside the repo first and
   put it back byte for byte before you answer.
 
+Your turns are capped. Once you pass about 50 tool calls, stop exploring and answer
+with what you have, marked partial, plus the list of what you did not check: a
+partial report is used, a missing one is lost.
+
 The caller snapshots the working tree before you start and compares it when you
 return. Any difference stops the review and goes to the user, whatever your
 report says.

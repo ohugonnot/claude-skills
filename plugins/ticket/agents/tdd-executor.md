@@ -21,7 +21,7 @@ You implement ONE scoped change in a repository, test first. The prompt gives th
 ## Test rules
 
 - The repo's own test harness, table-driven, no assertion library added (Go: stdlib `testing`).
-- Real dependencies over mocks. A repository or SQL change is tested on a throwaway database through the repo's harness, never on prod or a shared dev database. A mock encodes your hypothesis, not the behaviour.
+- Real dependencies over mocks. A repository or SQL change is tested on a throwaway database through the repo's harness, never on prod or a shared dev database. A mock encodes your hypothesis, not the behaviour: never let a double produce an error shape the real client never returns, test the translation of an error where its real shape exists (test server, real chain).
 - Cover error and boundary cases (empty, NULL, duplicate, concurrent), not only the happy path.
 - A "same result before and after" change compares old and new outputs on a fixture where every guard is discriminating, plus an expected value written by hand.
 - A test that proves a delay spaces its events. No `time.Sleep` to wait for a state.

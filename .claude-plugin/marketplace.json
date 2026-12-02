@@ -36,7 +36,7 @@
       "displayName": "Senior Review",
       "source": "./plugins/senior-review",
       "description": "Senior fresh-eyes review before merge: bugs, security, design, tests, ticket alignment. Blind reviewers (reviewer != author), a verification gate where every critical finding needs a receipt, and an adversarial refute-panel.",
-      "version": "1.32.1",
+      "version": "1.32.2",
       "author": {
         "name": "Odilon Hugonnot",
         "url": "https://www.web-developpeur.com"
@@ -57,7 +57,7 @@
       "displayName": "Issue & MR",
       "source": "./plugins/issue-mr",
       "description": "Turns a task into a well-formed issue + branch + MR/PR (GitLab/GitHub auto-detected): scaffold, isolate uncommitted work, or produce an analysis-spec ready to feed feature-loop. Discovers project conventions live.",
-      "version": "2.0.4",
+      "version": "2.1.0",
       "author": {
         "name": "Odilon Hugonnot",
         "url": "https://www.web-developpeur.com"
@@ -79,7 +79,7 @@
       "displayName": "Ticket",
       "source": "./plugins/ticket",
       "description": "Takes a ticket from description to a reviewed, tested MR/PR: reads the ticket and the code it touches, plans with a strong-model agent, red test first closest to real use (replayable e2e, device-profile captures), delegated TDD execution, self-verification, then a /senior-review loop until a round changes nothing.",
-      "version": "1.3.3",
+      "version": "1.4.0",
       "author": {
         "name": "Odilon Hugonnot",
         "url": "https://www.web-developpeur.com"

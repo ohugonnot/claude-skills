@@ -1,0 +1,10 @@
+# Maquette avant le code
+
+Quand un écran naît ou que sa disposition change, la validation se fait sur une maquette, pas sur une MR. Corriger une maquette coûte une version ; corriger un écran codé coûte un tour de revue. Elle vient après la préparation du réel et avant le plan (§ 3.4 du skill).
+
+1. **Partir de l'écran existant.** Capturer l'écran actuel (ou son voisin le plus proche), sur des données fabriquées ou masquées puisque la capture sera publiée dans le ticket, et reprendre ses composants, sa grille et son vocabulaire. Si le plugin `frontend-design` est installé, l'utiliser pour les choix visuels.
+2. **Une page HTML autonome** (styles en ligne, aucune dépendance au projet), plus une capture par état utile (vide, rempli, erreur), en mobile (profil d'appareil, 390×844) et en desktop (1280×900), numérotées dans l'ordre du parcours. Les trois tailles et WebKit de `captures.md` sont pour l'e2e, pas pour la maquette.
+3. **Poster en commentaire** du ticket, ou de la MR si elle existe déjà : captures en images, page HTML en pièce jointe (sur GitLab, `glab api projects/:id/uploads --form "file=@<chemin>"`, jamais `-F`, qui envoie du JSON et rend un 400 ; puis le champ `markdown` de la réponse dans le commentaire). GitHub n'a aucune API de téléversement d'image ni de fichier : déposer captures et HTML dans un répertoire hors du dépôt, donner leurs chemins à l'utilisateur qui les glisse dans le commentaire, et ne jamais les committer pour les héberger. Puis donner le lien à l'utilisateur.
+4. **Validée** = l'utilisateur le dit dans la conversation, ou une note qu'il a écrite sur le ticket le dit (pas celle d'un tiers). S'arrêter et attendre ; à la reprise, relire les notes avant toute nouvelle version. Une note ouverte qui contredit un accord oral : demander laquelle l'emporte.
+5. **Rester simple** : une relecture de la maquette par la session suffit. Pas de suite de vérifications ni de boucle de notation, sauf si l'utilisateur la demande.
+6. **Une fois validée**, réécrire le ticket avec le résultat final (ce que l'écran montre, pas l'historique des versions), selon les règles de réécriture du § 3.1. C'est ce texte que reçoit le plan.
