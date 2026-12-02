@@ -517,7 +517,7 @@ def append_run(args):
         "agents": args.agents, "tokens": args.tokens, "verdict": args.verdict,
         "fixed": args.fixed, "rejected": args.rejected, "deferred": args.deferred,
         "model": args.model or None, "nits_batch": args.nits_batch,
-        "session": os.environ.get("CLAUDE_CODE_SESSION_ID"),
+        "session": review_session(),
         "skill_version": skill_version(),
     }
     # The saved size is the one of this session's own file.
@@ -603,10 +603,16 @@ def loop_close_problems(row, via_log=True):
     return []
 
 
+def review_session():
+    """The session a round counts in: the one that delegated it (delegate.py), else this
+    one. Each delegated review runs in a fresh session, which alone would escape the cap."""
+    return os.environ.get("SENIOR_REVIEW_PARENT_SESSION") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+
+
 def session_rows(journal, ident, after_line=0):
     """Rounds with reviewers of this branch in this session, loop or not. None outside a
     session or on a detached HEAD, where unrelated reviews share the branch name."""
-    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    session = review_session()
     if not session or ident["branch"] == "HEAD":
         return None
     return [row for number, row in read_journal(journal)
@@ -738,7 +744,8 @@ def cmd_last(args):
     report = {"project": ident["project"], "branch": ident["branch"],
               "next_round": known["round"], "same_diff": same_diff,
               "new_loc": known["new_loc"], "previous": known["previous"],
-              "session_rounds": session_rounds(args.journal, ident)}
+              "session_rounds": session_rounds(args.journal, ident),
+              "session_context": session_context()}
     if previous and (previous.get("pending") or 0) > 0:
         report["pending_outcome"] = previous["pending"]
     print(json.dumps(report, ensure_ascii=False))
@@ -750,6 +757,30 @@ def cmd_last(args):
     # session for an audit or a check are not part of this round's fan-out.
     open_round()
     return 0
+
+
+def session_context():
+    """Tokens the session's last assistant turn read (cache included): what every
+    orchestrator turn of a review run here would re-read. None outside a session."""
+    path = transcript_path("auto")
+    if not path:
+        return None
+    last = None
+    try:
+        with open(path, "rb") as fh:
+            for raw in fh:
+                if b'"assistant"' not in raw:
+                    continue
+                try:
+                    usage = json.loads(raw)["message"]["usage"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                # An API error leaves a synthetic turn whose usage is all zeros.
+                last = sum(usage.get(name) or 0 for name in (
+                    "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")) or last
+    except OSError:
+        return None
+    return last
 
 
 def cmd_check(args):

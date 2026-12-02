@@ -1,0 +1,19 @@
+# Étape 0 : déléguer la revue à une session neuve
+
+**Pourquoi** : chaque tour de l'orchestrateur relit tout le contexte de la session où il tourne. Mesuré le 2 décembre 2026 : de 88k à 319k par tour dans des sessions de travail (médiane 200k), pour 15 à 60 tours au premier tour de revue, contre 68k par tour dans une session neuve (revue standard complète : 1,28 $). Un sous-agent ne peut pas servir d'orchestrateur quand la config interdit aux sous-agents d'en lancer d'autres (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`) : une session `claude -p` est une conversation de premier niveau, elle lance ses relecteurs normalement.
+
+**Quand** : `session_context` de `last` au-dessus de 80 000. Pas de délégation avec :
+- `--loop` : les correctifs de la boucle s'écrivent dans la session qui porte le travail, et un skill appelant (`ticket`) applique ses propres règles à chaque tour ;
+- `--fix` ou `--comment` : ils demandent une confirmation avant d'agir ;
+- `--here`, ou l'utilisateur qui demande la revue « ici » ;
+- une session déjà déléguée (`SENIOR_REVIEW_DELEGATED` posé ; `delegate.py` sort alors en 3).
+
+**Comment** :
+1. Étape 0 faite ici jusqu'à la question du sort comprise (`last`, `pending_outcome`).
+2. Écrire un brief hors du dépôt (dossier temporaire de la session) : ce que la session sait et que le dépôt ne dit pas. La demande de l'utilisateur dans ses mots, le ticket et ses critères, les décisions prises avec lui, ce qu'il ne faut pas signaler. Jamais le raisonnement d'implémentation : il ancrerait la revue (reviewer ≠ auteur).
+3. Lancer en arrière-plan (`run_in_background`), sans sonder sa sortie :
+   `python3 <skill>/scripts/delegate.py run --args "<arguments tels que tapés>" --brief <fichier> --model <modèle de la session> --repo <racine du dépôt>`
+4. À la notification, rendre le rapport tel quel, avec la dernière ligne `[delegate]` (session, coût). La session déléguée a écrit sa propre ligne de journal, comptée dans le plafond de tours de cette session-ci : ne pas relancer `log_run.py log` ici.
+5. Un rapport qui finit par « Questions » : les poser à l'utilisateur, puis lancer en arrière-plan la commande `resume:` de la ligne `[delegate]`, recopiée telle quelle avec sa réponse pour `--message`, et rendre la suite de la même façon.
+
+**Échec** (sortie 2 : session plantée, réponse non JSON, `is_error`) : le dire en une ligne avec la cause, puis faire la revue ici. Sortie 3 : faire la revue ici.

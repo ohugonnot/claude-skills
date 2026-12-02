@@ -42,7 +42,8 @@ class LogRunTest(unittest.TestCase):
         # Run inside a Claude Code session, `auto` would read that session's transcript
         # and the round stamp would land in the shared temp folder.
         env = {key: value for key, value in os.environ.items()
-               if key not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR")}
+               if key not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR",
+                              "SENIOR_REVIEW_PARENT_SESSION")}
         for patcher in (mock.patch.dict(os.environ, env, clear=True),
                         mock.patch.object(tempfile, "tempdir", self.tmp.name)):
             patcher.start()
@@ -95,7 +96,7 @@ class LogRunTest(unittest.TestCase):
 
     def test_opening_a_round_without_a_session_resets_nothing(self):
         env = {key: value for key, value in os.environ.items()
-               if key != "CLAUDE_CODE_SESSION_ID"}
+               if key not in ("CLAUDE_CODE_SESSION_ID", "SENIOR_REVIEW_PARENT_SESSION")}
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(log_run.fanout_cap, "reset") as reset:
             code, _, _ = self.run_cmd("last")
@@ -602,6 +603,27 @@ class LogRunTest(unittest.TestCase):
             "CLAUDE_CODE_SESSION_ID": "sess",
             "CLAUDE_CONFIG_DIR": os.path.join(self.tmp.name, "config")})
 
+    def test_last_reports_the_size_of_the_session_context(self):
+        self.session_transcript(
+            self.assistant("2026-10-29T09:00:00.000Z", 10, 1, 100, 1000),
+            self.assistant("2026-10-29T09:05:00.000Z", 10, 5, 20, 180000))
+        with self.session():
+            _, out, _ = self.run_cmd("last")
+        self.assertEqual(json.loads(out)["session_context"], 180025)
+        # After a /compact the context shrinks; a line still being written does not parse;
+        # an API error leaves a synthetic line whose usage is all zeros.
+        self.session_transcript(
+            self.assistant("2026-10-29T09:10:00.000Z", 10, 5, 20, 50000),
+            self.assistant("2026-10-29T09:11:00.000Z", 0, 0, 0, 0), mode="a")
+        with open(os.path.join(self.tmp.name, "config", "projects", "-elsewhere", "sess.jsonl"),
+                  "a") as fh:
+            fh.write('{"type": "assistant", "message": {"usage"')
+        with self.session():
+            _, out, _ = self.run_cmd("last")
+        self.assertEqual(json.loads(out)["session_context"], 50025)
+        _, out, _ = self.run_cmd("last")
+        self.assertIsNone(json.loads(out)["session_context"])
+
     def test_each_round_is_read_from_where_the_previous_last_or_log_left_the_file(self):
         self.session_transcript(
             self.assistant("2026-10-29T09:00:00.000Z", 10, 1, 100, 1000),
@@ -776,6 +798,20 @@ class LogRunTest(unittest.TestCase):
             _, report, err = self.run_cmd("last")
         self.assertEqual(json.loads(report)["session_rounds"], 6)
         self.assertIn("round cap", err)
+
+    def test_a_delegated_round_counts_in_the_session_that_delegated_it(self):
+        # Each delegated review runs in a fresh session: counted there, it escaped the cap.
+        with self.in_session("sess"):
+            self.run_cmd("log", *COUNTS)
+        for delegated in ("fresh1", "fresh2"):
+            with self.in_session(delegated), \
+                    mock.patch.dict(os.environ, {"SENIOR_REVIEW_PARENT_SESSION": "sess"}):
+                _, report, _ = self.run_cmd("last")
+                self.run_cmd("log", *COUNTS)
+        self.assertEqual(json.loads(report)["session_rounds"], 2)
+        with self.in_session("sess"):
+            _, report, _ = self.run_cmd("last")
+        self.assertEqual(json.loads(report)["session_rounds"], 3)
 
     def test_round_cap_is_unknown_on_a_detached_head(self):
         # Detached reviews of unrelated MRs all land on branch HEAD.

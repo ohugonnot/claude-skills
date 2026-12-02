@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.35.3** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.36.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -48,6 +48,8 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 Déterminer la cible et le tier. **Cible vide** (working tree propre sans `--base`/`--pr`/path, ou diff vide) → le dire en une ligne et stop — pas de revue à vide. Lancer `python3 <skill>/scripts/log_run.py last [--base <ref>|--staged]` : `"same_diff": true` → tier **confirmation**, le dire dans le rapport. Compter la taille du diff : **> 400 LOC modifiées → avertir** et **découper** en passes ≤ 300-400 LOC (par fichier/feature), agréger+dédupliquer ensuite. Logger `[scope] <cible>, <N> fichiers, <M> LOC, tier=<...>, relecteurs=<modèle> (choisi|défaut)`.
 
 **Sort du tour précédent** : `last` rend `pending_outcome: K` avec K > 0 → une seule question à l'utilisateur, procédure dans `reference/memory.md`, § Étape 0.
+
+**Délégation** : `session_context` de `last` au-dessus de 80 000, hors `--loop`, `--fix`, `--comment`, `--here` et session déjà déléguée → la revue part dans une session neuve (~70k relus par tour) : `reference/delegate.md`.
 
 ## Étape 1 — Context assembly (NE PAS sauter — c'est le différenciateur)
 
@@ -114,7 +116,7 @@ Findings non prouvés → **drop silencieux** (ou rétrogradés en `low confiden
 ## Étape 5 — Synthèse calibrée (dédup + calibration)
 
 1. **Dédup** cross-dimensions (même `file:line` / même cause).
-2. **Bloquant incertain** : un bloquant que la gate n'a ni prouvé ni écarté est **présenté à l'utilisateur** avec ce qui manque pour trancher, jamais tranché seul : seule exception au drop de l'Étape 4, il paraît en 🔴 marqué « non prouvé », mais compte dans `--dropped-gate`, puisque la gate ne l'a pas prouvé. Pas de panel de réfutation : en novembre et décembre 2026, le panel a réfuté 1 finding sur 1 957 levés, la gate fait déjà ce tri. Un réfuteur ponctuel prescrit par une leçon reste permis : lancé en `blind-reviewer`, il compte dans le plafond, et ce qu'il écarte se compte avec `--refuted-panel`.
+2. **Bloquant incertain** : un bloquant que la gate n'a ni prouvé ni écarté est **présenté à l'utilisateur** avec ce qui manque pour trancher, jamais tranché seul : seule exception au drop de l'Étape 4, il paraît en 🔴 marqué « non prouvé », mais compte dans `--dropped-gate`, puisque la gate ne l'a pas prouvé. Pas de panel de réfutation (retiré en 1.35.0, la gate fait ce tri). Un réfuteur ponctuel prescrit par une leçon reste permis (`blind-reviewer`, dans le plafond ; ce qu'il écarte va dans `--refuted-panel`).
 3. **Calibration** : confiance finale par finding ; sous le seuil → `low confidence`. **Tiers de sévérité** : 🔴 bloquant (vrai merge-blocker) / 🟡 important / 🔵 nit·suggestion / 👍 praise (1-2 max). Mapping déterministe quand possible (MUST→bloquant, SHOULD→important, MAY→suggestion). **Cap nits ≤ 5 inline**, le reste en compte résumé.
 
 Logger `[calib] 🔴N 🟡N 🔵N`.
