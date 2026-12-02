@@ -5,13 +5,13 @@ Regroupe les sources citées en abrégé dans le SKILL.md, avec ce qu'elles fond
 ## LLM-as-judge & biais (fondent reviewer ≠ auteur, blind review, CoT avant verdict)
 - **Panickssery 2024** (arXiv:2404.13076) — self-preference bias : un modèle qui juge sa propre sortie se surnote → reviewers en contexte vierge, jamais le prompt d'implémentation.
 - **Wataoka 2024** (arXiv:2410.21819) — confirmation du biais d'auto-préférence.
-- **Zheng / MT-Bench 2023** (arXiv:2306.05685) — biais de position, de verbosité, d'auto-complaisance → ordre inversé chez les refuteurs, anti-verbosity.
+- **Zheng / MT-Bench 2023** (arXiv:2306.05685) — biais de position, de verbosité, d'auto-complaisance → anti-verbosity.
 - **G-Eval / Liu 2023** (arXiv:2303.16634) — raisonner (CoT) avant de poser la note améliore l'accord avec l'humain.
 
-## Panels / débat (fondent le refute-panel ciblé, pas un débat généralisé)
+## Panels / débat (lus, non retenus : la gate par receipts fait le tri, le panel de réfutation a été retiré en 1.35.0)
 - **Verga / PoLL 2024** (arXiv:2404.18796) — panel de juges variés > juge unique.
 - **Du 2023** (arXiv:2305.14325) — multiagent debate.
-- **« Stop Overvaluing Multi-Agent Debate »** (arXiv:2502.08788) — le débat généralisé est surévalué → réfutation ciblée sur critical/incertain seulement.
+- **« Stop Overvaluing Multi-Agent Debate »** (arXiv:2502.08788) — le débat généralisé est surévalué → pas de débat généralisé.
 
 ## Auto-correction (fonde le gate objectif externe, pas de revue-de-la-revue en boucle)
 - **Huang ICLR 2024** (arXiv:2310.01798) — l'auto-correction sans oracle externe dégrade.

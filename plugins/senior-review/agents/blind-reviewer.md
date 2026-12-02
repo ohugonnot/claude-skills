@@ -1,6 +1,6 @@
 ---
 name: blind-reviewer
-description: Blind code reviewer launched by the senior-review skill (dimension reviewers, refuters, final pass). Reads, greps, runs tests and repro programs, never edits the repository.
+description: Blind code reviewer launched by the senior-review skill (dimension reviewers, final pass, loop rounds). Reads, greps, runs tests and repro programs, never edits the repository.
 tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 model: sonnet
 maxTurns: 60

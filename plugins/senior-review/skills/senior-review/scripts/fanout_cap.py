@@ -65,7 +65,7 @@ def is_reviewer_launch(event):
 def deny(launched, cap):
     return deny_reason(
         f"senior-review : {launched} relecteurs déjà lancés dans ce tour, plafond {cap} "
-        "(refuteurs et passe finale compris). Termine ce tour (log_run.py log) et "
+        "(passe finale comprise). Termine ce tour (log_run.py log) et "
         "lance la suite dans un tour de plus. Si c'était la relance d'un relecteur "
         "planté, déclare sa dimension non couverte au rapport."
     )

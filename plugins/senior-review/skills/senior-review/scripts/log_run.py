@@ -24,7 +24,9 @@ The outcome counts come from the user or from the loop, never from the model's
 own judgement. Left out, they are stored as null (unknown), never as 0.
 
 Rules for `log`:
-    raised = confirmed + dropped_gate + refuted_panel, checked here.
+    raised = confirmed + dropped_gate + refuted_panel, checked here. The refute
+    panel is gone since 1.35.0: --refuted-panel now counts what a one-off refuter
+    dropped and defaults to 0; older lines hold the panel's refutations.
     --settled and --out-of-scope count ledger entries and stay out of that sum.
     --fixed + --rejected + --deferred may not exceed confirmed (exit 2).
     --fixed and --rejected go together: if only one is known, give neither,
@@ -35,7 +37,10 @@ Rules for `log`:
     read whole): it fills orch_turns, orch_output and orch_context (fixes between
     two lines included), tokens (the reviewer agents' totals, as their
     notifications report them, plus late ones of the previous line) and
-    agent_models (reviewers per resolved model). --model stays the declared
+    agent_models (reviewers per resolved model) and reviewer_runs (one entry per
+    reviewer of the round: agent id, resolved model, tokens, task as launched,
+    null when the transcript is not read; a reviewer's tokens stay null when its
+    total comes after the line, and count in the next line's tokens). --model stays the declared
     reviewers' model. A reviewer of the round with no total yet refuses the line
     (exit 2) unless --allow-pending. With no reviewer total in the transcript,
     tokens falls back to --tokens, which is left out rather than estimated.
@@ -53,7 +58,7 @@ Rules for `log`:
 Usage:
     python3 log_run.py last [--base origin/main]
     python3 log_run.py log --tier standard --loc 227 --raised 18 --confirmed 14 \\
-        --dropped-gate 4 --refuted-panel 0 --agents 4 \\
+        --dropped-gate 4 --agents 4 \\
         --verdict request-changes --model opus [--base origin/main] [--loop] \\
         [--fixed 9 --rejected 3 --deferred 1]
     python3 log_run.py outcome --fixed 9 --rejected 3 [--deferred 1] [--round 2]
@@ -131,7 +136,7 @@ def transcript_usage(spec, since=None, offset=None, carried_ids=()):
     orch_*: the assistant turns, fixes between two lines included. One API message
     is written on several lines (one per content block) with the same usage: count
     it once.
-    tokens, agent_models, reviewers, waiting: the reviewer agents, as the fan-out
+    tokens, agent_models, reviewer_runs, reviewers, waiting: the reviewer agents, as the fan-out
     hook counts them (fixers, planners and searches stay out), launched since then.
     tokens adds up their notifications since then, plus those of `carried_ids`, the
     reviewers the previous line was logged without (`carried`). A notification
@@ -141,7 +146,8 @@ def transcript_usage(spec, since=None, offset=None, carried_ids=()):
     if not path:
         return None
     messages = {}
-    reviewer_calls = set()
+    reviewer_calls = {}
+    tasks = {}
     models = {}
     tokens = {}
     try:
@@ -159,7 +165,8 @@ def transcript_usage(spec, since=None, offset=None, carried_ids=()):
                     blocks = content if isinstance(content, list) else []
                     if kind == "assistant":
                         reviewer_calls.update(
-                            block["id"] for block in blocks if block.get("type") == "tool_use"
+                            (block["id"], (block.get("input") or {}).get("description"))
+                            for block in blocks if block.get("type") == "tool_use"
                             and fanout_cap.is_reviewer_launch(
                                 {"tool_name": block.get("name"), "tool_input": block.get("input")}))
                         if recent:
@@ -173,8 +180,10 @@ def transcript_usage(spec, since=None, offset=None, carried_ids=()):
                     result = entry.get("toolUseResult")
                     if kind == "user" and isinstance(result, dict):
                         agent = result.get("agentId")
-                        if not agent or not {block.get("tool_use_id") for block in blocks} & reviewer_calls:
+                        calls = {block.get("tool_use_id") for block in blocks} & reviewer_calls.keys()
+                        if not agent or not calls:
                             continue
+                        tasks[agent] = reviewer_calls[calls.pop()]
                         if recent and result.get("resolvedModel"):
                             models[agent] = result["resolvedModel"]
                             if isinstance(result.get("totalTokens"), int):
@@ -194,6 +203,8 @@ def transcript_usage(spec, since=None, offset=None, carried_ids=()):
             "orch_context": sum(context for _, context in messages.values()),
             "tokens": sum(tokens.values()) if tokens else None,
             "agent_models": dict(sorted(collections.Counter(models.values()).items())),
+            "reviewer_runs": [{"agent": agent, "model": model, "tokens": tokens.get(agent),
+                               "task": tasks.get(agent)} for agent, model in models.items()],
             "reviewers": len(models),
             "carried": sum(used for agent, used in tokens.items() if agent not in models),
             "waiting": sorted(set(models) - set(tokens))}
@@ -501,6 +512,7 @@ def append_run(args):
     else:
         carried, waiting = 0, []
         measured = {**dict.fromkeys(ORCH_FIELDS), "tokens": None, "agent_models": None,
+                    "reviewer_runs": None,
                     "reviewers_without_total": None}
     declared = measured["tokens"] is None and args.tokens is not None
     if measured["tokens"] is None:
@@ -736,8 +748,10 @@ def main(argv=None):
     log.add_argument("--tier", required=True, choices=TIERS)
     log.add_argument("--loop", action="store_true")
     log.add_argument("--verdict", required=True, choices=VERDICTS)
-    for counter in ("loc", "raised", "confirmed", "dropped-gate", "refuted-panel", "agents"):
+    for counter in ("loc", "raised", "confirmed", "dropped-gate", "agents"):
         log.add_argument(f"--{counter}", required=True, type=int)
+    log.add_argument("--refuted-panel", type=int, default=0, help="findings a one-off refuter dropped (default 0); "
+                     "lines before 1.35.0 hold the refute panel's")
     log.add_argument("--settled", type=int, default=0)
     log.add_argument("--out-of-scope", type=int, default=0)
     # Optional on purpose: a required field pushes the model to invent a number.

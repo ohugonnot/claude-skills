@@ -16,7 +16,7 @@ Présenter le lot en un seul `AskUserQuestion` (avant → après par fichier), n
 ## 3. Proposer sur le SKILL.md
 Au plus **3 propositions**, chacune motivée par une ligne de la liste **À décider** ou une table, via `AskUserQuestion` avec le diff exact (old → new).
 - **Sections LOCKED interdites** (`<!-- LOCKED -->`) : décision humaine directe uniquement.
-- **Jamais d'affaiblissement d'un garde-fou** (retirer une gate, un panel, une preuve) : le signaler avec le chiffre, la décision reste humaine.
+- **Jamais d'affaiblissement d'un garde-fou** (retirer une gate, une preuve) : le signaler avec le chiffre, la décision reste humaine.
 - Une proposition validée bumpe `skill_version` (patch : formulation ; minor : étape, flag, métrique) et ajoute une entrée en tête de `CHANGELOG.md`.
 
 Logger `[learn] journal: N runs · mémoires: X promues, Y élaguées · SKILL.md: M proposées, K validées`.

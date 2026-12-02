@@ -49,6 +49,10 @@ class LearnTest(unittest.TestCase):
         self.assertIn("precision of `standard` is 50%", report)
         self.assertIn("over-flag", report)
 
+    def test_old_panel_refutations_keep_a_run_consistent(self):
+        self.write_journal([run("standard", 5, 2, 1, panel=2)])
+        self.assertIn("1 runs, 1 with consistent counters", self.report())
+
     def test_legacy_with_consistent_counters_counts_for_cost(self):
         self.write_journal([run("quick", 2, 2, 0, legacy=True, agents=1, tokens=60000)])
         self.assertIn("| 1 | 1 | 2.0 | 30k |", self.report())

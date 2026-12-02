@@ -397,10 +397,11 @@ class LogRunTest(unittest.TestCase):
         for row in self.rows():
             self.assertEqual([row[key] for key in log_run.ORCH_FIELDS], [None, None, None])
 
-    def launch(self, stamp, agent, model, kind="blind-reviewer", tokens=None):
+    def launch(self, stamp, agent, model, kind="blind-reviewer", tokens=None, description="review"):
         """The Agent call and its result: a foreground agent when tokens is given,
         else a background launch that notifies later."""
         call = f"toolu_{agent}"
+        task = {"description": f"{description} {agent}"} if description else {}
         result = {"agentId": agent, "resolvedModel": model}
         if tokens is None:
             result.update(status="async_launched", isAsync=True)
@@ -409,7 +410,7 @@ class LogRunTest(unittest.TestCase):
         return [{"type": "assistant", "timestamp": stamp, "message": {
                     "id": f"msg_{agent}", "usage": {"output_tokens": 1},
                     "content": [{"type": "tool_use", "id": call, "name": "Agent",
-                                 "input": {"subagent_type": kind}}]}},
+                                 "input": {"subagent_type": kind, **task}}]}},
                 {"type": "user", "timestamp": stamp, "toolUseResult": result, "message": {
                     "content": [{"type": "tool_result", "tool_use_id": call}]}}]
 
@@ -428,6 +429,39 @@ class LogRunTest(unittest.TestCase):
     def user_notification(self, stamp, agent, tokens):
         return {"type": "user", "timestamp": stamp,
                 "message": {"content": self.notice_text(agent, tokens)}}
+
+    def test_each_reviewer_is_kept_with_its_model_tokens_and_task(self):
+        path = self.write_transcript(
+            *self.launch("2026-10-29T10:00:00.000Z", "dim", "claude-sonnet-5-5", tokens=30),
+            *self.launch("2026-10-29T10:00:01.000Z", "fixer", "claude-opus-5-5", kind="tdd-executor",
+                         tokens=500),
+            *self.launch("2026-10-29T10:00:02.000Z", "late", "claude-sonnet-5-5"),
+            *self.launch("2026-10-29T10:00:03.000Z", "slow", "claude-opus-5-5", description=None),
+            self.notification("2026-10-29T10:05:00.000Z", "late", 40))
+        code, _, _ = self.run_cmd("log", *COUNTS, "--transcript", path, "--allow-pending")
+        self.assertEqual(code, 0)
+        # slow has no total yet: it counts in the next line's tokens, not here.
+        self.assertEqual(self.rows()[0]["reviewer_runs"], [
+            {"agent": "dim", "model": "claude-sonnet-5-5", "tokens": 30, "task": "review dim"},
+            {"agent": "late", "model": "claude-sonnet-5-5", "tokens": 40, "task": "review late"},
+            {"agent": "slow", "model": "claude-opus-5-5", "tokens": None, "task": None}])
+
+    def test_no_transcript_leaves_reviewer_runs_unknown(self):
+        code, _, _ = self.run_cmd("log", *COUNTS, "--transcript", os.path.join(self.tmp.name, "none"))
+        self.assertEqual(code, 0)
+        self.assertIsNone(self.rows()[0]["reviewer_runs"])
+
+    def test_refuted_panel_is_optional_and_counts_as_zero(self):
+        code, _, err = self.run_cmd("log", *without(COUNTS, "--refuted-panel"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rows()[0]["refuted_panel"], 0)
+
+    def test_old_lines_with_panel_refutations_still_balance(self):
+        counts = without(without(COUNTS, "--raised"), "--refuted-panel")
+        code, _, err = self.run_cmd("log", *counts, "--raised", "5", "--refuted-panel", "2")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rows()[0]["refuted_panel"], 2)
+        self.assertEqual(self.run_cmd("check")[0], 0)
 
     def test_reviewer_tokens_and_models_come_from_the_transcript(self):
         path = self.write_transcript(

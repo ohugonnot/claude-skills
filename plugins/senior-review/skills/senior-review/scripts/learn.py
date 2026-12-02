@@ -119,8 +119,8 @@ def journal_report(rows, today):
                f"{no_tokens} without tokens.")
     out.append("")
 
-    out += ["| tier | runs | precision | gate drop | panel refuted | tokens/finding |",
-            "|---|---|---|---|---|---|"]
+    out += ["| tier | runs | precision | gate drop | tokens/finding |",
+            "|---|---|---|---|---|"]
     flags = []
     by_tier = collections.defaultdict(list)
     for row in usable:
@@ -132,19 +132,16 @@ def journal_report(rows, today):
         raised = sum(r["raised"] for r in tier_rows)
         confirmed = sum(r["confirmed"] for r in tier_rows)
         gate = sum(r["dropped_gate"] for r in tier_rows)
-        panel = sum(r["refuted_panel"] for r in tier_rows)
         paid = [r for r in tier_rows if r.get("tokens")]
         per_finding = (sum(r["tokens"] for r in paid) // max(1, sum(r["confirmed"] for r in paid))
                        if paid else None)
         out.append(f"| {tier} | {len(tier_rows)} | {ratio(confirmed, raised)} | {ratio(gate, raised)} "
-                   f"| {ratio(panel, confirmed + panel)} | {f'{per_finding // 1000}k' if per_finding else '-'} |")
+                   f"| {f'{per_finding // 1000}k' if per_finding else '-'} |")
         if raised >= 20 and confirmed / raised < PRECISION_FLOOR:
             flags.append(f"precision of `{tier}` is {ratio(confirmed, raised)}: tighten "
                          "\"ce qu'on ne flague pas\" or the routing")
         if raised >= 20 and gate / raised > GATE_CEILING:
             flags.append(f"`{tier}` reviewers over-flag: the gate drops {ratio(gate, raised)}")
-        if len(tier_rows) >= 20 and tier in ("standard", "deep") and panel == 0:
-            flags.append(f"the panel refuted nothing on {len(tier_rows)} `{tier}` runs: dead weight?")
     out.append("")
 
     out += ["| tier | runs renseignés | confirmed | fixed | rejected | deferred | acceptance |",
