@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.31.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.32.1** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -30,7 +30,7 @@ Noter d'abord l'instant de départ : `start=$(date -u +%FT%TZ)` (repris par `log
 - *(défaut)* **working tree** : modifs non commitées = `git status --porcelain` → tracked modifiés **+ untracked** (⚠️ `git diff` seul rate les fichiers neufs ; lire les untracked en entier).
 - `--base <ref>` : revoir `git diff <ref>...HEAD` (revue de branche ; base = `origin/main`/`develop` si déduisible).
 - `--staged` : `git diff --cached`.
-- `--pr <N>` : récupérer la PR via `gh pr` (GitHub) ou `glab mr`/`glab issue` (GitLab) ; diff + description + commentaires.
+- `--pr <N>` : récupérer la PR via `gh pr` (GitHub) ou `glab mr`/`glab issue` (GitLab) ; diff + description + commentaires. Revue en worktree : y créer une branche locale au nom de la branche source, supprimée après ; détaché, `log_run` indexe le run sur `HEAD` et le mélange aux autres revues détachées.
 - `<path>` : restreindre à un fichier/module.
 
 **Tier d'effort** :

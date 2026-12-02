@@ -47,6 +47,8 @@ MODEL_MIN_RUNS = 10
 # Version of the cap "at most 5 agents per round, reviewers included".
 FANOUT_CAP = 5
 FANOUT_CAP_SINCE = (1, 16, 0)
+# reference/loop.md stops a loop after 5 rounds; separate invocations can go past it.
+LOOP_ROUND_CAP = 5
 
 
 def version_tuple(text):
@@ -90,6 +92,18 @@ def agents_bucket(agents):
     if agents <= 5:
         return "4-5"
     return "6+"
+
+
+def rounds_bucket(round_no):
+    if round_no <= 1:
+        return "1"
+    if round_no == 2:
+        return "2"
+    if round_no <= 4:
+        return "3-4"
+    if round_no <= 8:
+        return "5-8"
+    return "9+"
 
 
 def ratio(part, whole):
@@ -195,6 +209,26 @@ def journal_report(rows, today):
                    f"| {tokens // max(1, confirmed) // 1000}k | {density} |")
     out.append("")
 
+    out += ["| rounds | runs | branches | confirmed/run | precision | tokens/finding | acceptance |",
+            "|---|---|---|---|---|---|---|"]
+    by_round = collections.defaultdict(list)
+    for row in usable:
+        if not row.get("legacy") and isinstance(row.get("round"), int):
+            by_round[rounds_bucket(row["round"])].append(row)
+    for bucket in ("1", "2", "3-4", "5-8", "9+"):
+        bucket_rows = by_round.get(bucket)
+        if not bucket_rows:
+            continue
+        confirmed = sum(r["confirmed"] for r in bucket_rows)
+        paid = [r for r in bucket_rows if r.get("tokens")]
+        per_finding = sum(r["tokens"] for r in paid) // max(1, sum(r["confirmed"] for r in paid))
+        branches = len({(r.get("project"), r.get("branch")) for r in bucket_rows})
+        out.append(f"| {bucket} | {len(bucket_rows)} | {branches} | {confirmed / len(bucket_rows):.1f} "
+                   f"| {ratio(confirmed, sum(r['raised'] for r in bucket_rows))} "
+                   f"| {f'{per_finding // 1000}k' if paid else '-'} "
+                   f"| {acceptance(outcome_sums(bucket_rows))} |")
+    out.append("")
+
     raised = sum(r["raised"] for r in usable)
     out_of_scope = sum(r.get("out_of_scope") or 0 for r in usable)
     out.append(f"Out of scope: {out_of_scope} ledger entries for {raised} raised findings "
@@ -210,7 +244,7 @@ def journal_report(rows, today):
     for row in measured:
         by_branch[(row["project"], row["branch"])].append(row)
     for (project, branch), branch_rows in by_branch.items():
-        if len(branch_rows) >= 3:
+        if max(r.get("round") or 0 for r in branch_rows) > LOOP_ROUND_CAP:
             steps = ", ".join(f"r{r['round']} +{r.get('new_loc') if r.get('new_loc') is not None else '?'}"
                               f"loc {r['confirmed']}f" for r in branch_rows)
             out.append(f"- {project}/{branch}: {steps}")

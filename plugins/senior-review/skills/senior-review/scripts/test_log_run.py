@@ -206,6 +206,13 @@ class LogRunTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(os.path.exists(self.journal))
 
+    def test_fixed_without_rejected_is_refused(self):
+        # A loop that fixed everything left rejected at null: learn skipped 31 such runs.
+        code, _, err = self.run_cmd("log", *COUNTS, "--fixed", "1")
+        self.assertEqual(code, 2)
+        self.assertIn("go together", err)
+        self.assertFalse(os.path.exists(self.journal))
+
     def test_last_reports_pending_outcome(self):
         self.run_cmd("log", *COUNTS)
         self.assertEqual(json.loads(self.run_cmd("last")[1])["pending_outcome"], 2)

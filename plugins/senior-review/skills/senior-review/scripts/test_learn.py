@@ -159,6 +159,17 @@ class LearnTest(unittest.TestCase):
                             run("standard", 4, 4, 0, agents=2, loc=None)])
         self.assertIn("| 2-3 | 3 | 4.0 | 25k | 2.0 |", self.report())
 
+    def test_rounds_table_and_branches_past_the_loop_cap(self):
+        self.write_journal([run("standard", 4, 4, 0, round=1, diff_sha="a", tokens=40000,
+                                fixed=4, rejected=0),
+                            run("standard", 4, 2, 2, round=9, diff_sha="b", branch="long"),
+                            run("standard", 4, 4, 0, round=9, legacy=True)])
+        report = self.report()
+        self.assertIn("| 1 | 1 | 1 | 4.0 | 100% | 10k | 100% |", report)
+        self.assertIn("| 9+ | 1 | 1 | 2.0 | 50% | 50k | - |", report)
+        self.assertIn("- shop/long: r9", report)
+        self.assertNotIn("- shop/feat:", report)
+
     def test_models_under_ten_runs_are_left_out(self):
         self.write_journal([run("standard", 4, 3, 1, model="opus", fixed=2, rejected=0)] * 10
                            + [run("standard", 4, 4, 0, model="haiku")] * 3)

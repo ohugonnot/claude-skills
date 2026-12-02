@@ -250,6 +250,8 @@ def outcome_problems(row):
             problems.append(f"{key} must be an integer >= 0 or null")
     if row.get("model") is not None and not isinstance(row.get("model"), str):
         problems.append("model must be a string or null")
+    if (row.get("fixed") is None) != (row.get("rejected") is None):
+        problems.append("--fixed and --rejected go together: give both, 0 included, or neither")
     if problems or not isinstance(row.get("confirmed"), int):
         return problems
     if any(row.get(key) is not None for key in OUTCOMES) and pending_findings(row) < 0:
