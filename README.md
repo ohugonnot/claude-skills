@@ -93,6 +93,7 @@ Restent locaux et jamais publiés : la mémoire perso, l'allowlist de permission
 ## Notes
 
 - Chaque skill garde son `CHANGELOG.md` et, pour feature-loop/senior-review, un `lessons.md` (leçons distillées run après run, anonymisées).
+- Avant chaque commit d'un skill : `python3 scripts/check_release.py` (versions alignées entre `plugin.json`, la marketplace, `skill_version` et le CHANGELOG ; liens `reference/` et renvois `§` qui existent ; ni tiret cadratin ni mot de la liste privée dans le texte ajouté). Sortie non nulle = ne pas committer ; `--no-denylist` seulement sur décision humaine.
 - L'historique `.archive/` (versions antérieures, données nommées) n'est volontairement pas publié.
 
 ## Auteur
