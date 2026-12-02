@@ -15,9 +15,9 @@ argument-hint: "<numéro ou lien du ticket | !MR | description> [--trivial]"
 
 # Ticket : de la description à la MR prouvée
 
-**skill_version : 1.4.0** (historique : `CHANGELOG.md`).
+**skill_version : 1.4.1** (historique : `CHANGELOG.md`).
 
-Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge puis vert, une capture lue, un tour de revue qui ne change plus rien. Jamais quand « ça a l'air de marcher ». Ce skill est léger exprès : il enchaîne des outils qui existent (`/issue-mr`, `/senior-review --loop`, `/branch-wrap-up`, `/relu`, chacun si disponible) et ne fait lui-même que l'orchestration et les vérifications.
+Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge puis vert, une capture lue, un tour de revue qui ne corrige plus ni bloquant ni important. Jamais quand « ça a l'air de marcher ». Ce skill est léger exprès : il enchaîne des outils qui existent (`/issue-mr`, `/senior-review --loop`, `/branch-wrap-up`, `/relu`, chacun si disponible) et ne fait lui-même que l'orchestration et les vérifications.
 
 **Garde-fous, à tenir même après compaction du contexte** (les poser aussi en tâches dans la liste de tâches de la session, s'il y en a une, chemin absolu du skill substitué, en attente jusqu'à la livraison et reportées à chaque réécriture de la liste : un skill ancien peut sortir du contexte compacté) :
 - Avant tout commit : `python3 <dossier de ce skill>/scripts/verdict.py` sur les faits définis dans `reference/verdict.md` (§ 4). Commit, push et sortie du draft suivent sa sortie, jamais au-delà de ce que la phrase de lancement accorde (§ 1).
@@ -34,7 +34,7 @@ La phrase de lancement fixe les rôles. La lire mot à mot avant d'agir.
 |---|---|
 | « plan fable », « plan en opus » | agent `Plan` avec ce `model`, lecture seule. **Sauf si un plan existe déjà**, dans le ticket ou dans un fichier désigné : il se relit contre le code (§ 3.5), il ne se refait pas. |
 | « exécution sonnet » / « en opus » | `model` de l'agent exécutant. |
-| « /senior-review opus en boucle » | `/senior-review --loop`, relecteurs sur ce modèle. |
+| « /senior-review opus en boucle » | `/senior-review --loop`, relecteurs sur ce modèle aux tours 1 et 2 (dès le tour 3 : un seul Opus). |
 | « met le plan dans le ticket » | le plan va dans la description du ticket. |
 | « crée le ticket », « ticket MR » | `/issue-mr` d'abord (ticket + branche + MR en draft). |
 | « maquette », écran neuf ou dont la disposition change (pas un libellé ni un champ ajouté) | étape § 3.4, maquette validée avant le plan et le code. |
@@ -126,8 +126,8 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 **Fini quand** : gate verte relancée par la session principale, mutation inverse rouge, e2e verts, captures lues.
 
 ### 3.9 Boucle de revue
-- `/senior-review --loop`, relecteurs sur le modèle fixé au § 1 (le dire dans les arguments). Cible = le working tree non commité. Son contrat d'arrêt (fichier `loop.md` du skill `senior-review`) fait foi ; l'essentiel : arrêt au premier tour sans bloquant et sans modification ; pas de tour suivant avec un important ouvert, c'est-à-dire ni corrigé, ni tranché par l'utilisateur, ni routé ; un bloquant qui survit à deux tours, ou deux tours qui se renvoient le même arbitrage, remonte à l'utilisateur ; au tour 5 sans convergence, s'arrêter et remonter l'état, les agents lancés et ce qui ne converge pas. Sans `senior-review` : appliquer cet essentiel, avec un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent) ; un relecteur muet s'y relance une fois, neuf, et un tour encore muet arrête la boucle sans la clore : son delta n'a pas été relu, le verdict est `pas prêt` et l'utilisateur décide de la suite.
-- Exception propre à ce skill : un tour dont le delta est fait uniquement de fichiers de test, sans assertion retirée ni affaiblie, sans fixture ni snapshot régénéré, sans test sauté ni délai allongé, et sans bloquant ouvert, clôt la boucle si une mutation rejouée par la session principale prouve que ces tests attrapent le défaut.
+- `/senior-review --loop`, relecteurs sur le modèle fixé au § 1 (le dire dans les arguments) pour les tours 1 et 2 ; dès le tour 3, un seul relecteur Opus, imposé par le hook de `senior-review`. Cible = le working tree non commité. Son contrat d'arrêt (fichier `loop.md` du skill `senior-review`) fait foi ; l'essentiel : arrêt au premier tour qui ne corrige ni bloquant ni important, ses nits corrigés en un lot vérifié par la gate et une relecture directe ; pas de tour suivant avec un important ouvert, c'est-à-dire ni corrigé, ni tranché par l'utilisateur, ni routé ; un bloquant qui survit à deux tours, ou deux tours qui se renvoient le même arbitrage, remonte à l'utilisateur ; au 5e tour de la branche dans la session, boucle ou pas, s'arrêter et remonter l'état, les agents lancés et ce qui ne converge pas. Sans `senior-review` : appliquer cet essentiel, avec un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent) ; un relecteur muet s'y relance une fois, neuf, et un tour encore muet arrête la boucle sans la clore : son delta n'a pas été relu, le verdict est `pas prêt` et l'utilisateur décide de la suite.
+- Exception propre à ce skill : un tour dont le delta est fait uniquement de fichiers de test, sans assertion retirée ni affaiblie, sans fixture ni snapshot régénéré, sans test sauté ni délai allongé, et sans bloquant ouvert, clôt la boucle si une mutation rejouée par la session principale prouve que ces tests attrapent le défaut. Ce tour se journalise `request-changes` : `senior-review` refuse un `approve` de boucle avec des correctifs, et la clôture est portée par le rapport.
 - Le brief des relecteurs leur interdit de modifier les sources ; après chaque tour, comparer `git diff --stat` à l'état laissé.
 - Chaque tour s'annonce en une ligne : ce qu'il relit (delta, fichiers), ses relecteurs, sa sévérité la plus haute (bloquant, important, mineur, rien). Avec `senior-review`, un relecteur muet ou partiel se relance comme il le dit, et lui seul décide ce qui reste « non couvert » ; un tour se clôt une fois ses relances rendues ou déclarées non couvertes.
 - Un bloquant ou un important : correctif par l'exécutant, puis tour suivant sur le delta. Un finding qui change la conception repasse par un plan court.
@@ -182,7 +182,7 @@ Un item `non applicable` (§ 4) se coche avec sa raison.
 - [ ] Test vu rouge avant le code, vert après, mutation inverse rouge sur une assertion, fichier restauré par `cp`
 - [ ] Scénario d'écran dans le harnais e2e du projet, captures aux trois tailles lues une fois
 - [ ] Gate du dépôt relancée par la session principale, nombre de tests exercés lu ; application relancée sur le code à jour
-- [ ] Boucle de revue : dernier tour sans bloquant, sans important, sans modification (ou delta de tests seuls prouvé par mutation)
+- [ ] Boucle de revue : dernier tour sans correctif de bloquant ni d'important, ses nits en un lot (ou delta de tests seuls prouvé par mutation)
 - [ ] Rapport : ligne Verdict (tours, modèle, parcours réel, coût), code juste, effet visible, décor et non-exercé
 - [ ] Verdict, commit, push et draft tirés de la sortie de `verdict.py`, faits mesurés
 - [ ] Article `relu` lancé après le dernier push (proposé sans push), si disponible et ticket non trivial

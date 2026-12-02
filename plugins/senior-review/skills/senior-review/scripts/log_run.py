@@ -13,7 +13,8 @@ by the model: date, project, branch, head, diff identity, round, new_loc.
 Subcommands:
     log    validate and append one line; exit 2 and write nothing if invalid
     last   print what the previous review of this branch looked like, and
-           whether the diff under review changed since (confirmation tier)
+           whether the diff under review changed since (confirmation tier);
+           it marks the start of a review, from which loop rounds are counted
     outcome patch in place what became of the confirmed findings of a review
            (fixed / rejected by the user / routed out of scope); one line
            stays one review
@@ -39,6 +40,11 @@ Rules for `log`:
     (exit 2) unless --allow-pending. With no reviewer total in the transcript,
     tokens falls back to --tokens, which is left out rather than estimated.
     `auto` with no round start measures nothing rather than the whole session.
+    With --loop, `approve` or `approve-after-fixes` and --fixed > 0 is refused
+    (exit 2): the fixes were not re-read. --nits-batch lets it through when the
+    round fixed only nits, in one batch checked by the gate and a direct reading.
+    Each line keeps the session id; `last` and `log` count the rounds of the
+    branch in this session, loop or not, and announce the round cap from the 5th.
     The printed `cost:` goes as is into the report's cost line.
     It also prints each memory file size against its cap; OVER CAP goes in the
     report. Exit != 0 means the line is refused: follow the message (recount,
@@ -80,6 +86,8 @@ COUNTERS = ("loc", "raised", "confirmed", "dropped_gate", "refuted_panel",
 OUTCOMES = ("fixed", "rejected", "deferred")
 # Orchestrator cost read from the session transcript; null when it cannot be read.
 ORCH_FIELDS = ("orch_turns", "orch_output", "orch_context")
+# reference/loop.md: reached at the 5th round of a branch in a session, stop and ask.
+ROUND_CAP = 5
 # Byte caps come from reference/memory.md; candidates has none, its size is shown anyway.
 MEMORIES = (("senior-review-lessons.md", 10240),
             ("senior-review-misses.md", 8192),
@@ -446,6 +454,7 @@ def cmd_log(args):
         status, carried_ids = append_run(args)
     if status == 0:
         open_round(carried_ids)
+        arm_third_loop_round(args)
     return status
 
 
@@ -463,7 +472,8 @@ def append_run(args):
         "settled": args.settled, "out_of_scope": args.out_of_scope,
         "agents": args.agents, "tokens": args.tokens, "verdict": args.verdict,
         "fixed": args.fixed, "rejected": args.rejected, "deferred": args.deferred,
-        "model": args.model or None,
+        "model": args.model or None, "nits_batch": args.nits_batch,
+        "session": os.environ.get("CLAUDE_CODE_SESSION_ID"),
         "skill_version": skill_version(),
     }
     # The saved size is the one of this session's own file.
@@ -499,6 +509,8 @@ def append_run(args):
     problems = validate(row)
     if not problems:
         row["pending"] = pending_findings(row)
+    if not problems:
+        problems += loop_close_problems(row)
     if problems:
         for problem in problems:
             print(f"[learn] run NOT logged: {problem}", file=sys.stderr)
@@ -508,6 +520,7 @@ def append_run(args):
         fh.write(json.dumps(row, ensure_ascii=True) + "\n")
     print(f"[learn] run logged: {row['project']}/{row['branch']} round {row['round']}, "
           f"{row['confirmed']}/{row['raised']} confirmed; {cost_line(row, declared, carried)}")
+    warn_round_cap(session_rounds(args.journal, row), sys.stdout)
     sizes = memory_sizes(args.journal)
     if sizes:
         print(f"[learn] memories: {sizes}")
@@ -519,6 +532,94 @@ def refuse_outcome(*problems):
     for problem in problems:
         print(f"[learn] outcome NOT recorded: {problem}", file=sys.stderr)
     return 2
+
+
+def loop_close_problems(row, via_log=True):
+    """Checked by `log` and `outcome`, not by `check`: lines before 1.34.0 had no such rule."""
+    if "nits_batch" not in row:
+        return []
+    approving = (row.get("verdict") or "").startswith("approve")
+    fixed = row.get("fixed")
+    already = f"this loop round is already logged `{row.get('verdict')}`"
+    if row["nits_batch"] and not (row.get("loop") and approving and (fixed or 0) > 0):
+        return ["--nits-batch only closes a loop (--loop, an approve verdict) whose round "
+                "fixed nits (--fixed > 0)" if via_log else
+                f"{already} with a nits batch: its fix count stays above 0"]
+    if row.get("loop") and fixed is None:
+        return ["a loop round knows what became of its findings: give --fixed and --rejected "
+                "(reference/memory.md)"]
+    if row.get("loop") and approving and fixed > 0 and not row["nits_batch"]:
+        if not via_log:
+            return [f"{already}: a fix made after it was not re-read, review it in a new round"]
+        return [f"a loop round that fixed {fixed} finding(s) cannot be `{row['verdict']}`: "
+                "nobody re-read the fixes. Log `request-changes` and review the delta in the "
+                "next round; if the round fixed only nits, in one batch checked by the gate "
+                "and a direct reading, give --nits-batch"]
+    return []
+
+
+def session_rows(journal, ident, after_line=0):
+    """Rounds with reviewers of this branch in this session, loop or not. None outside a
+    session or on a detached HEAD, where unrelated reviews share the branch name."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session or ident["branch"] == "HEAD":
+        return None
+    return [row for number, row in read_journal(journal)
+            if number > after_line and row and row.get("session") == session and row.get("tier") != "confirmation"
+            and row.get("project") == ident["project"] and row.get("branch") == ident["branch"]]
+
+
+def session_rounds(journal, ident):
+    rows = session_rows(journal, ident)
+    return None if rows is None else len(rows)
+
+
+def arm_third_loop_round(args):
+    """From loop round 3, one Opus reviewer (reference/loop.md); the hook enforces it."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session or not args.loop or args.verdict.startswith("approve"):
+        return
+    ident = identity(args)
+    # A review starts with `last` (Step 0): the loop in progress is what it logged since.
+    rows = session_rows(args.journal, ident, review_start(session)) or []
+    if sum(1 for row in rows if row.get("loop")) < 2:
+        return
+    fanout_cap.single_opus(session)
+    # Armed at the cap too: the user may grant one more round.
+    if (session_rounds(args.journal, ident) or 0) >= ROUND_CAP:
+        print("[learn] if the user grants another round: one opus reviewer, enforced by the hook")
+    else:
+        print("[learn] next loop round: one opus reviewer on the delta, enforced by the hook")
+
+
+def review_start_path(session_id):
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", session_id)
+    return os.path.join(tempfile.gettempdir(), f"senior-review-review-{safe}.txt")
+
+
+def save_review_start(session_id, journal):
+    last_line = max((number for number, _ in read_journal(journal)), default=0)
+    try:
+        with open(review_start_path(session_id), "w") as fh:
+            fh.write(str(last_line))
+    except OSError as error:
+        print(f"[learn] review start not saved ({error}): the loop rounds count the session",
+              file=sys.stderr)
+
+
+def review_start(session_id):
+    try:
+        with open(review_start_path(session_id)) as fh:
+            return int(fh.read())
+    except (OSError, ValueError):
+        return 0
+
+
+def warn_round_cap(rounds, stream):
+    if rounds is not None and rounds >= ROUND_CAP:
+        print(f"[learn] round cap reached: {rounds} rounds of this branch in this session, "
+              "loop or not. Do not open another: report what is fixed, proven and still open, "
+              "and ask the user (reference/loop.md)", file=stream)
 
 
 def cmd_outcome(args):
@@ -561,7 +662,7 @@ def patch_outcome(args):
         if row.get("legacy"):
             return refuse_outcome(f"round {args.round} of {where} is a legacy line, never patched")
     row.update(fixed=args.fixed, rejected=args.rejected, deferred=args.deferred)
-    problems = outcome_problems(row)
+    problems = outcome_problems(row) or loop_close_problems(row, via_log=False)
     if problems:
         return refuse_outcome(*problems)
     row["pending"] = pending_findings(row)
@@ -584,11 +685,16 @@ def cmd_last(args):
     known = compare_with_previous(args, ident)
     report = {"project": ident["project"], "branch": ident["branch"],
               "next_round": known["round"], "same_diff": known["same_diff"],
-              "new_loc": known["new_loc"], "previous": known["previous"]}
+              "new_loc": known["new_loc"], "previous": known["previous"],
+              "session_rounds": session_rounds(args.journal, ident)}
     previous = known["previous"]
     if previous and (previous.get("pending") or 0) > 0:
         report["pending_outcome"] = previous["pending"]
     print(json.dumps(report, ensure_ascii=False))
+    warn_round_cap(report["session_rounds"], sys.stderr)
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if session:
+        save_review_start(session, args.journal)
     # `last` opens a round (Step 0). Reviewer-typed agents launched earlier in the
     # session for an audit or a check are not part of this round's fan-out.
     open_round()
@@ -644,6 +750,8 @@ def main(argv=None):
                      help="model of the dimension reviewers, e.g. sonnet")
     log.add_argument("--transcript", default="auto", help="session transcript path, "
                      "default `auto`; fills orch_*, tokens and agent_models")
+    log.add_argument("--nits-batch", action="store_true", help="with --loop: the round "
+                     "fixed only nits, in one batch checked by the gate and a direct reading")
     log.add_argument("--allow-pending", action="store_true", help="log even if a reviewer "
                      "launched in the round has no token total (stopped or killed)")
     log.add_argument("--since", type=parse_instant, help="ISO instant; earlier transcript "

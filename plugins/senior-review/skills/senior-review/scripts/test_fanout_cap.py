@@ -11,9 +11,11 @@ from unittest import mock
 import fanout_cap
 
 
-def launch(session="s1", kind="blind-reviewer", tool="Agent"):
-    return json.dumps({"session_id": session, "tool_name": tool,
-                       "tool_input": {"subagent_type": kind, "prompt": "x"}})
+def launch(session="s1", kind="blind-reviewer", tool="Agent", model=None):
+    tool_input = {"subagent_type": kind, "prompt": "x"}
+    if model:
+        tool_input["model"] = model
+    return json.dumps({"session_id": session, "tool_name": tool, "tool_input": tool_input})
 
 
 class FanoutCapTest(unittest.TestCase):
@@ -83,6 +85,29 @@ class FanoutCapTest(unittest.TestCase):
 
     def test_reset_without_state_is_silent(self):
         fanout_cap.reset("never-seen")
+
+    def test_single_opus_round_takes_one_opus_reviewer(self):
+        # From loop round 3, one Opus reviewer; --model sonnet from the caller does not win.
+        fanout_cap.single_opus("s1")
+        for model in ("sonnet", None):
+            with self.subTest(model=model):
+                verdict = self.hook(launch(model=model))["hookSpecificOutput"]
+                self.assertEqual(verdict["permissionDecision"], "deny")
+                self.assertIn("opus", verdict["permissionDecisionReason"])
+        self.assertIsNone(self.hook(launch(model="opus")))
+        verdict = self.hook(launch(model="opus"))["hookSpecificOutput"]
+        self.assertEqual(verdict["permissionDecision"], "deny")
+        self.assertIn("plafond 1", verdict["permissionDecisionReason"])
+
+    def test_single_opus_round_ends_with_the_round(self):
+        fanout_cap.single_opus("s1")
+        fanout_cap.reset("s1")
+        for _ in range(2):
+            self.assertIsNone(self.hook(launch(model="sonnet")))
+
+    def test_single_opus_round_is_per_session(self):
+        fanout_cap.single_opus("s2")
+        self.assertIsNone(self.hook(launch(session="s1", model="sonnet")))
 
 
 if __name__ == "__main__":

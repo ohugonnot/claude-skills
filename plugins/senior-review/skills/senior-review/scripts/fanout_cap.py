@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: refuse the sixth blind reviewer of a review round.
+"""PreToolUse hook: refuse the sixth blind reviewer of a review round, and from loop
+round 3 (armed by `log_run.py log`) any reviewer but one on Opus.
 
 Why a hook and not a prose rule: the cap of 5 agents per round was written in
 SKILL.md and still broken on 12 runs, every time on a large diff where the
@@ -36,10 +37,19 @@ def main(stdin=sys.stdin, stdout=sys.stdout, now=None):
     if not is_reviewer_launch(event):
         return 0
     now = time.time() if now is None else now
-    with locked_launches(event.get("session_id") or "nosession") as launches:
+    session = event.get("session_id") or "nosession"
+    single = os.path.exists(single_opus_path(session))
+    model = (event.get("tool_input") or {}).get("model")
+    if single and model != "opus":
+        json.dump(deny_reason(
+            f"senior-review : dès le tour 3 d'une boucle, le relecteur est Opus, reçu "
+            f"{model or 'aucun model'}. Relance-le avec model: opus (reference/loop.md)."), stdout)
+        return 0
+    cap = 1 if single else CAP
+    with locked_launches(session) as launches:
         launches[:] = [t for t in launches if now - t < STALE_SECONDS]
-        if len(launches) >= CAP:
-            json.dump(deny(len(launches)), stdout)
+        if len(launches) >= cap:
+            json.dump(deny(len(launches), cap), stdout)
             return 0
         launches.append(now)
     return 0
@@ -52,13 +62,16 @@ def is_reviewer_launch(event):
     return kind.endswith("blind-reviewer")
 
 
-def deny(launched):
-    reason = (
-        f"senior-review : {launched} relecteurs déjà lancés dans ce tour, plafond {CAP} "
+def deny(launched, cap):
+    return deny_reason(
+        f"senior-review : {launched} relecteurs déjà lancés dans ce tour, plafond {cap} "
         "(refuteurs et passe finale compris). Termine ce tour (log_run.py log) et "
         "lance la suite dans un tour de plus. Si c'était la relance d'un relecteur "
         "planté, déclare sa dimension non couverte au rapport."
     )
+
+
+def deny_reason(reason):
     return {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
@@ -67,8 +80,19 @@ def deny(launched):
 
 
 def reset(session_id):
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(state_path(session_id))
+    for path in (state_path(session_id), single_opus_path(session_id)):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
+
+
+def single_opus(session_id):
+    """Arm the next round for one Opus reviewer; the next `reset` disarms it."""
+    with open(single_opus_path(session_id), "w"):
+        pass
+
+
+def single_opus_path(session_id):
+    return state_path(session_id) + ".single-opus"
 
 
 def state_path(session_id):

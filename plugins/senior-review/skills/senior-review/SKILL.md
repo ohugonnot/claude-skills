@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.33.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.34.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -129,7 +129,7 @@ Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. L
 
 Verdict `approve` ET un skill `branch-wrap-up` disponible ET la cible est du travail local non clôturé (working tree/branche, pas une PR déjà ouverte) → suggérer en une ligne `branch-wrap-up --no-review` pour la clôture (commit/push/MR-PR), la review étant faite.
 
-**Passe finale sur un autre modèle, avant `approve`** : dès que 3 relecteurs ou plus d'un même modèle sont passés. Opus par défaut, jamais Fable sans `AskUserQuestion` (sauf `--model fable`). Hors boucle, avec 4 dimensions actives au plus, elle part dans le même fan-out que les relecteurs ; sinon après. Brief : `reference/final-pass.md`.
+**Passe finale sur un autre modèle, avant `approve`** : dès que 3 relecteurs ou plus d'un même modèle sont passés. Opus par défaut, jamais Fable sans `AskUserQuestion` (sauf `--model fable`). Avec 4 dimensions actives au plus, elle part avec les relecteurs, sinon après ; en boucle, au tour 1 seulement. Brief : `reference/final-pass.md`.
 
 Grounding live et vérif visuelle (script Playwright) : `reference/gate.md`.
 
@@ -137,7 +137,7 @@ Grounding live et vérif visuelle (script Playwright) : `reference/gate.md`.
 
 ## Étape 6.5 — Boucle (mode `--loop` uniquement)
 
-Contrat : on boucle tant qu'un tour a modifié du code ; arrêt au premier tour sans bloquant ET sans modification ; pas de tour N+1 avec un 🟡 ouvert ; plafond 5 tours ; relecteurs frais sur le delta seul. Procédure complète : `reference/loop.md`, à lire dès que le mode boucle est actif.
+Contrat : arrêt au premier tour sans bloquant ni important (nits en un lot) ; tout autre correctif part au tour suivant ; pas de tour N+1 avec un 🟡 ouvert ; un relecteur Opus dès le tour 3 ; plafond 5 tours par branche et session ; relecteurs frais. Procédure complète : `reference/loop.md`, à lire dès que le mode boucle est actif.
 
 ## Étape 7 — Learnings (ledger de branche + mémoire par repo + lessons cross-projet)
 
@@ -192,7 +192,7 @@ La qualité se juge au rapport signal/bruit, pas au rappel : findings prouvés e
 - N'invente pas de finding : pas de `file:line` valide + vérifié → pas de finding.
 - Ne note pas le code legacy non modifié ; ne re-flague pas ce qu'un outil attrape.
 - Ne tranche pas seul un bloquant incertain → escalade user.
-- En mode boucle, ne déclare jamais la boucle finie tant qu'un tour a modifié du code : le delta de ce tour n'a pas été relu, et son auteur ne peut pas s'en porter juge.
+- En mode boucle, ne déclare jamais la boucle finie sur le correctif d'un bloquant ou d'un important : ce delta n'a pas été relu, et son auteur ne peut pas s'en porter juge.
 - Ne reste pas silencieux > 3 min (logs continus).
 
 ## Garanties
@@ -205,7 +205,7 @@ La qualité se juge au rapport signal/bruit, pas au rappel : findings prouvés e
 - **Panel adversarial ciblé** (réfutation) sur le critique/incertain — moins de biais qu'un juge unique, coût maîtrisé.
 - **Signal/bruit discipliné** : cap nits, silence assumé, what-NOT-to-flag, sévérité calibrée.
 - **Paliers d'effort** quick/standard/deep — proportionné à l'enjeu.
-- **Mode boucle : terminaison sur le delta, pas sur le rapport** — tant qu'un tour modifie du code, un tour de plus le relit en aveugle ; on s'arrête au premier tour sans bloquant ET sans modification.
+- **Mode boucle : aucun correctif de bloquant ou d'important laissé sans relecture** — tant qu'un tour corrige un bloquant ou un important, un tour de plus relit ce correctif en aveugle ; on s'arrête au premier tour sans bloquant ni important, ses nits corrigés en un lot.
 - **Review-only par défaut** ; actions sortantes sur flag + confirmation.
 - **Mémoire de learnings par repo** — ne répète pas les FP, s'adapte aux conventions.
 - **Ledger d'arbitrages par branche** — les tours suivants ne re-litigent pas ce qui est tranché ni ne re-paient les receipts, sans jamais voir les findings précédents : l'aveuglement reste intact.

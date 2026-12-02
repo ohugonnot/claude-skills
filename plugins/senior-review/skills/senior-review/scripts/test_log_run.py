@@ -625,6 +625,217 @@ class LogRunTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("2 invalid line(s)", out)
 
+    def loop_counts(self, verdict, fixed):
+        counts = list(COUNTS)
+        counts[counts.index("--verdict") + 1] = verdict
+        return [*counts, "--loop", "--fixed", str(fixed), "--rejected", "0"]
+
+    def test_loop_cannot_approve_a_fix_nobody_reread(self):
+        # 39 loops out of 42 ended on a round with fixed > 0: the last fix went unread.
+        for verdict in ("approve", "approve-after-fixes"):
+            with self.subTest(verdict=verdict):
+                code, _, err = self.run_cmd("log", *self.loop_counts(verdict, 1))
+                self.assertEqual(code, 2)
+                self.assertIn("re-read", err)
+                self.assertFalse(os.path.exists(self.journal))
+
+    def test_loop_round_with_fixes_logs_as_request_changes(self):
+        code, _, _ = self.run_cmd("log", *self.loop_counts("request-changes", 2))
+        self.assertEqual(code, 0)
+        self.assertFalse(self.rows()[0]["nits_batch"])
+
+    def test_loop_closes_on_fixed_nits_when_declared(self):
+        code, _, _ = self.run_cmd("log", *self.loop_counts("approve", 2), "--nits-batch")
+        self.assertEqual(code, 0)
+        self.assertTrue(self.rows()[0]["nits_batch"])
+
+    def test_loop_approve_with_nothing_fixed_is_logged(self):
+        self.assertEqual(self.run_cmd("log", *self.loop_counts("approve", 0))[0], 0)
+
+    def test_one_shot_approve_with_fixes_is_logged(self):
+        # Outside a loop the user fixes after the review: no next round is due.
+        counts = [*COUNTS, "--fixed", "2", "--rejected", "0"]
+        self.assertEqual(self.run_cmd("log", *counts)[0], 0)
+
+    def in_session(self, session):
+        return mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": session,
+                                            "CLAUDE_CONFIG_DIR": self.tmp.name})
+
+    def test_round_cap_counts_every_round_of_the_session(self):
+        # A 16-round run logged loop=false escaped the 5-round cap of the loop.
+        with self.in_session("other"):
+            self.run_cmd("log", *COUNTS)
+        os.makedirs(os.path.dirname(self.journal), exist_ok=True)
+        with open(self.journal, "a") as fh:
+            fh.write("garbage{\n")
+        with self.in_session("sess"):
+            # Same session, but another branch, another project, or zero reviewers.
+            sh(self.repo, "git", "checkout", "-q", "-b", "other")
+            self.run_cmd("log", *COUNTS)
+            sh(self.repo, "git", "checkout", "-q", "feat")
+            self.run_cmd("log", *COUNTS, "--project", "elsewhere")
+            confirmation = list(COUNTS)
+            confirmation[confirmation.index("--tier") + 1] = "confirmation"
+            self.run_cmd("log", *confirmation)
+            for _ in range(3):
+                _, out, err = self.run_cmd("log", *COUNTS)
+                self.assertNotIn("round cap", out + err)
+            code, report, err = self.run_cmd("last")
+            self.assertEqual(json.loads(report)["session_rounds"], 3)
+            self.assertNotIn("round cap", err)
+            for rounds in (4, 5, 6):
+                code, out, err = self.run_cmd("log", *self.loop_counts("request-changes", 1))
+                self.assertEqual(code, 0)
+                if rounds < 5:
+                    self.assertNotIn("round cap", out + err)
+            self.assertIn("round cap", out)
+            _, report, err = self.run_cmd("last")
+        self.assertEqual(json.loads(report)["session_rounds"], 6)
+        self.assertIn("round cap", err)
+
+    def test_round_cap_is_unknown_on_a_detached_head(self):
+        # Detached reviews of unrelated MRs all land on branch HEAD.
+        with self.in_session("sess"):
+            for _ in range(5):
+                _, out, _ = self.run_cmd("log", *COUNTS, "--branch", "HEAD")
+            _, report, err = self.run_cmd("last", "--branch", "HEAD")
+        self.assertNotIn("round cap", out + err)
+        self.assertIsNone(json.loads(report)["session_rounds"])
+
+    def test_loop_line_needs_its_outcome(self):
+        # memory.md: in a loop the counts are known; left out, `outcome` could add them later.
+        for verdict in ("approve", "request-changes"):
+            with self.subTest(verdict=verdict):
+                counts = list(COUNTS)
+                counts[counts.index("--verdict") + 1] = verdict
+                code, _, err = self.run_cmd("log", *counts, "--loop")
+                self.assertEqual(code, 2)
+                self.assertIn("--fixed", err)
+                self.assertFalse(os.path.exists(self.journal))
+
+    def test_outcome_cannot_add_unread_fixes_to_a_loop_close(self):
+        self.run_cmd("log", *self.loop_counts("approve", 0))
+        code, _, err = self.run_cmd("outcome", "--fixed", "1", "--rejected", "0")
+        self.assertEqual(code, 2)
+        self.assertIn("re-read", err)
+        self.assertEqual(self.rows()[0]["fixed"], 0)
+
+    def test_outcome_may_add_fixed_nits_to_a_nits_batch_close(self):
+        self.run_cmd("log", *self.loop_counts("approve", 1), "--nits-batch")
+        self.assertEqual(self.run_cmd("outcome", "--fixed", "2", "--rejected", "0")[0], 0)
+
+    def test_nits_batch_only_closes_a_loop_on_fixed_nits(self):
+        cases = {"no loop": [*COUNTS, "--fixed", "1", "--rejected", "0"],
+                 "request-changes": self.loop_counts("request-changes", 1),
+                 "nothing fixed": self.loop_counts("approve", 0)}
+        for name, counts in cases.items():
+            with self.subTest(name):
+                code, _, err = self.run_cmd("log", *counts, "--nits-batch")
+                self.assertEqual(code, 2)
+                self.assertIn("--nits-batch", err)
+                self.assertFalse(os.path.exists(self.journal))
+
+    def armed(self):
+        return os.path.exists(log_run.fanout_cap.single_opus_path("sess"))
+
+    def test_third_loop_round_is_armed_for_one_opus_reviewer(self):
+        with self.in_session("sess"):
+            self.run_cmd("last")
+            self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.assertFalse(self.armed())
+            _, out, _ = self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.assertTrue(self.armed())
+            self.assertIn("one opus reviewer", out)
+            self.run_cmd("last")
+            self.assertFalse(self.armed())
+
+    def test_arming_counts_the_loop_lines_since_the_last_review_start(self):
+        # A loop can end on request-changes (cap, tests-only close, user stop): the next
+        # review's loop must not inherit its rounds.
+        with self.in_session("sess"):
+            self.run_cmd("last")
+            for _ in range(2):
+                self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.run_cmd("last")
+            self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.assertFalse(self.armed())
+            self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.assertTrue(self.armed())
+
+    def test_a_review_outside_a_loop_never_arms(self):
+        outside_the_loop = list(COUNTS)
+        outside_the_loop[outside_the_loop.index("--verdict") + 1] = "request-changes"
+        confirmation = list(outside_the_loop)
+        confirmation[confirmation.index("--tier") + 1] = "confirmation"
+        for session, counts in (("sess", outside_the_loop), ("conf", confirmation)):
+            with self.subTest(session), self.in_session(session):
+                self.run_cmd("last")
+                for _ in range(2):
+                    self.run_cmd("log", *self.loop_counts("request-changes", 1))
+                _, out, _ = self.run_cmd("log", *counts)
+                self.assertFalse(os.path.exists(log_run.fanout_cap.single_opus_path(session)))
+                self.assertNotIn("next loop round", out)
+
+    def test_a_closing_loop_round_does_not_arm(self):
+        for verdict in ("approve", "approve-after-fixes"):
+            with self.subTest(verdict), self.in_session("sess"):
+                self.run_cmd("last")
+                self.run_cmd("log", *self.loop_counts("request-changes", 1))
+                _, out, _ = self.run_cmd("log", *self.loop_counts(verdict, 1), "--nits-batch")
+                self.assertFalse(self.armed())
+                self.assertNotIn("next loop round", out)
+
+    def test_round_cap_keeps_the_hook_armed_for_a_granted_round(self):
+        # The user may grant a 6th round: it still gets one Opus reviewer.
+        with self.in_session("sess"):
+            self.run_cmd("last")
+            for _ in range(log_run.ROUND_CAP):
+                _, out, _ = self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.assertIn("round cap", out)
+            self.assertNotIn("next loop round", out)
+            self.assertIn("if the user grants another round", out)
+            self.assertTrue(self.armed())
+            _, out, _ = self.run_cmd("log", *self.loop_counts("request-changes", 1))
+            self.assertTrue(self.armed())
+        self.assertIn("if the user grants another round", out)
+        self.assertNotIn("next loop round", out)
+
+    def test_a_line_outside_the_loop_is_not_a_loop_round(self):
+        outside_the_loop = list(COUNTS)
+        outside_the_loop[outside_the_loop.index("--verdict") + 1] = "request-changes"
+        with self.in_session("sess"):
+            self.run_cmd("last")
+            self.run_cmd("log", *outside_the_loop)
+            self.run_cmd("log", *self.loop_counts("request-changes", 1))
+        self.assertFalse(self.armed())
+
+    def test_outcome_patches_a_loop_line_written_before_the_rule(self):
+        # Loop lines logged before 1.34.0 have no nits_batch key.
+        os.makedirs(os.path.dirname(self.journal), exist_ok=True)
+        self.write_rows([{"project": "shop", "branch": "feat", "round": 1, "loop": True,
+                          "verdict": "approve", "confirmed": 2, "fixed": None,
+                          "rejected": None, "deferred": None}])
+        self.assertEqual(self.run_cmd("outcome", "--fixed", "2", "--rejected", "0")[0], 0)
+        self.assertEqual(self.rows()[0]["fixed"], 2)
+
+    def test_outcome_refusals_name_no_flag_outcome_lacks(self):
+        self.run_cmd("log", *self.loop_counts("approve", 0))
+        _, _, err = self.run_cmd("outcome", "--fixed", "1", "--rejected", "0")
+        self.assertIn("already logged", err)
+        self.assertNotIn("--nits-batch", err)
+        os.remove(self.journal)
+        self.run_cmd("log", *self.loop_counts("approve", 1), "--nits-batch")
+        _, _, err = self.run_cmd("outcome", "--fixed", "0", "--rejected", "0")
+        self.assertIn("already logged", err)
+        self.assertNotIn("--loop", err)
+
+    def test_round_cap_is_unknown_without_a_session(self):
+        for _ in range(6):
+            self.run_cmd("log", *COUNTS)
+        _, report, err = self.run_cmd("last")
+        self.assertIsNone(json.loads(report)["session_rounds"])
+        self.assertNotIn("round cap", err)
+
 
 if __name__ == "__main__":
     unittest.main()

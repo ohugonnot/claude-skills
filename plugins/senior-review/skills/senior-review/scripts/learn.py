@@ -47,8 +47,8 @@ MODEL_MIN_RUNS = 10
 # Version of the cap "at most 5 agents per round, reviewers included".
 FANOUT_CAP = 5
 FANOUT_CAP_SINCE = (1, 16, 0)
-# reference/loop.md stops a loop after 5 rounds; separate invocations can go past it.
-LOOP_ROUND_CAP = 5
+# reference/loop.md stops after 5 rounds of a branch in a session; a new session starts over.
+LOOP_ROUND_CAP = log_run.ROUND_CAP
 
 
 def version_tuple(text):
