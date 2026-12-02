@@ -1,6 +1,6 @@
 # Étape 1 — Le context pack
 
-Construire un **context pack** (placé en tête de chaque prompt reviewer = zone stable, cache-friendly) :
+Construire un **context pack**, écrit une fois dans un fichier hors du dépôt (dossier temporaire de la session : dans le dépôt, le garde de l'arbre le prendrait pour une écriture et il finirait dans un commit) ; chaque prompt relecteur commence par son chemin absolu, à lire dans le premier lot d'appels (même contenu pour tous, sans le recopier N fois en sortie de l'orchestrateur) :
 
 1. **Le changeset** : hunks modifiés ; pour un fichier neuf (untracked), son contenu entier. Jamais le repo entier.
 2. **Ticket / spec** : auto-détecter l'id (nom de branche `feature/123-…`, `--ticket`, PR liée) → `gh issue view` / `glab issue view` → titre + corps + **critères d'acceptation**. Si introuvable, le dire et reviewer sans.

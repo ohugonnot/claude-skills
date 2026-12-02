@@ -695,11 +695,17 @@ def patch_outcome(args):
 def cmd_last(args):
     ident = identity(args)
     known = compare_with_previous(args, ident)
+    previous = known["previous"]
+    same_diff = known["same_diff"]
+    # Raised nothing yet did not approve: its reviewers failed or stayed silent (or
+    # only the gate failed). Confirming it could replay the gate with no reviewer at all.
+    if (same_diff and previous.get("tier") != "confirmation" and not previous.get("raised")
+            and not str(previous.get("verdict")).startswith("approve")):
+        same_diff = False
     report = {"project": ident["project"], "branch": ident["branch"],
-              "next_round": known["round"], "same_diff": known["same_diff"],
+              "next_round": known["round"], "same_diff": same_diff,
               "new_loc": known["new_loc"], "previous": known["previous"],
               "session_rounds": session_rounds(args.journal, ident)}
-    previous = known["previous"]
     if previous and (previous.get("pending") or 0) > 0:
         report["pending_outcome"] = previous["pending"]
     print(json.dumps(report, ensure_ascii=False))

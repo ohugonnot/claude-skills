@@ -22,6 +22,9 @@ Rapport structuré, concis, **commente le code jamais l'auteur**, chaque finding
 ## 👍 Bien vu (≤2)
 …
 
+## Non couvert   <sinon "rien">
+<dimension sans relecteur valide, ou reste non vérifié d'un rapport partiel, et pourquoi (planté, muet, plafond)>
+
 ## Verdict
 <approve | request-changes | needs-discussion> — <1 phrase>
 Métriques: lint <…> · typecheck <…> · tests <…/…> · SAST <…> · coût: <ligne `cost:` imprimée par `log_run.py log`>

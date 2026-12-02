@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.35.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.35.1** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -51,7 +51,7 @@ Déterminer la cible et le tier. **Cible vide** (working tree propre sans `--bas
 
 ## Étape 1 — Context assembly (NE PAS sauter — c'est le différenciateur)
 
-Lire `reference/context-pack.md` maintenant et le suivre : il construit le **context pack**, écrit une fois et placé en tête de chaque prompt relecteur (zone stable, cache-friendly). Ses neuf entrées :
+Lire `reference/context-pack.md` maintenant et le suivre : il construit le **context pack**, écrit une fois dans un fichier dont chaque prompt relecteur donne le chemin en tête. Ses neuf entrées :
 
 1. le changeset (fichiers neufs en entier), 2. le ticket et ses critères d'acceptation, 3. un digest des conventions applicables, 4. le contexte cross-fichiers, chaque fait avec son receipt, 5. l'historique git des lignes touchées, 6. stack, architecture et **mode spécialiste**, 7. les learnings du repo, 8. les lessons confirmées et les misses cross-projet, 9. le ledger d'arbitrages de la branche.
 
@@ -88,7 +88,7 @@ Un **agent distinct par dimension**, contexte vierge, recevant le context pack (
 - **perf** (cond., avec ux/a11y/i18n si front) : `reference/dimensions/perf.md`
 - **migrations** (cond., cf. routage ; budget plein : `correctness` la lit en plus de sa rubrique) : `reference/dimensions/migrations.md`
 
-Le prompt relecteur = context pack + « ce qu'on NE flague PAS » + chemins absolus de `reference/dimensions/_common.md` (brief commun) et de sa rubrique, à lire dans son premier lot d'appels. L'orchestrateur ne recopie jamais une rubrique. Le digest conventions (Étape 1.3) est le seul canal de conventions des relecteurs : l'agent ne charge aucun CLAUDE.md.
+Le prompt relecteur = chemin du context pack + « ce qu'on NE flague PAS » + chemins absolus de `reference/dimensions/_common.md` (brief commun) et de sa rubrique, à lire dans son premier lot d'appels. L'orchestrateur ne recopie jamais une rubrique. Le digest conventions (Étape 1.3) est le seul canal de conventions des relecteurs : l'agent ne charge aucun CLAUDE.md.
 
 Logger `[review:<dim>] N findings (x bloquants, y importants)`.
 

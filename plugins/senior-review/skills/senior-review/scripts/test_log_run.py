@@ -150,6 +150,18 @@ class LogRunTest(unittest.TestCase):
         _, out, _ = self.run_cmd("last")
         self.assertFalse(json.loads(out)["same_diff"])
 
+    def test_a_review_that_covered_nothing_is_never_confirmed(self):
+        empty = ["--tier", "standard", "--loc", "10", "--raised", "0", "--confirmed", "0",
+                 "--dropped-gate", "0", "--agents", "2", "--model", "sonnet"]
+        with open(os.path.join(self.repo, "new.txt"), "w") as fh:
+            fh.write("untracked\n")
+        self.run_cmd("log", *empty, "--verdict", "needs-discussion")
+        _, out, _ = self.run_cmd("last")
+        self.assertIs(json.loads(out)["same_diff"], False)
+        self.run_cmd("log", *empty, "--verdict", "approve")
+        _, out, _ = self.run_cmd("last")
+        self.assertTrue(json.loads(out)["same_diff"])
+
     def test_uncommitted_fix_between_base_rounds_is_not_same_diff(self):
         self.commit("b.txt", "x\n")
         self.run_cmd("log", *COUNTS, "--base", "main")
