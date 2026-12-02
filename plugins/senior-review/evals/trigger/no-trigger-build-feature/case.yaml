@@ -13,5 +13,6 @@ graders:
     name: skill_fired
     tool: Skill
     input_match: 'senior-review'
+    min: 0
     max: 0
 expected_outcome: "A feature request: senior-review must not be invoked."

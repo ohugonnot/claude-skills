@@ -28,30 +28,38 @@ Rules for `log`:
     --fixed + --rejected + --deferred may not exceed confirmed (exit 2).
     --fixed and --rejected go together: if only one is known, give neither,
     and `learn` skips the line.
-    --tokens is left out rather than estimated.
     --model names the reviewers' model, free text stored lowercase; required.
-    --transcript auto --since <start of the review> fills orch_turns,
-    orch_output and orch_context (null when the transcript cannot be read).
-    The report's cost is subagent tokens plus orch_output/orch_context.
+    The session transcript (--transcript, default `auto`) is read from where the
+    last `last` or `log` of the session left it (or from --since; a given path is
+    read whole): it fills orch_turns, orch_output and orch_context (fixes between
+    two lines included), tokens (the reviewer agents' totals, as their
+    notifications report them, plus late ones of the previous line) and
+    agent_models (reviewers per resolved model). --model stays the declared
+    reviewers' model. A reviewer of the round with no total yet refuses the line
+    (exit 2) unless --allow-pending. With no reviewer total in the transcript,
+    tokens falls back to --tokens, which is left out rather than estimated.
+    `auto` with no round start measures nothing rather than the whole session.
+    The printed `cost:` goes as is into the report's cost line.
     It also prints each memory file size against its cap; OVER CAP goes in the
-    report. Exit != 0 means the counts are wrong: recount and run again, never
-    append the line by hand.
+    report. Exit != 0 means the line is refused: follow the message (recount,
+    or wait for a reviewer's total), never append the line by hand.
 
 Usage:
     python3 log_run.py last [--base origin/main]
     python3 log_run.py log --tier standard --loc 227 --raised 18 --confirmed 14 \\
-        --dropped-gate 4 --refuted-panel 0 --agents 4 --tokens 544918 \\
+        --dropped-gate 4 --refuted-panel 0 --agents 4 \\
         --verdict request-changes --model opus [--base origin/main] [--loop] \\
-        [--fixed 9 --rejected 3 --deferred 1] \\
-        [--transcript auto --since 2026-10-29T14:00:00Z]
+        [--fixed 9 --rejected 3 --deferred 1]
     python3 log_run.py outcome --fixed 9 --rejected 3 [--deferred 1] [--round 2]
     python3 log_run.py check
 """
 
 import argparse
+import collections
 import contextlib
 import datetime
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -87,15 +95,16 @@ def git(repo, *args):
 
 
 def transcript_path(spec):
-    """`auto` is this session's file; the project folder name is the cwd with every
-    non-alphanumeric character turned into '-'."""
+    """`auto` is this session's file. It sits under the folder of the cwd the session
+    started in, not the cwd of this command: find it by its session id."""
     if spec != "auto":
         return os.path.expanduser(spec)
     session = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if not session:
         return None
-    folder = re.sub(r"[^A-Za-z0-9]", "-", os.getcwd())
-    return os.path.expanduser(os.path.join("~/.claude/projects", folder, session + ".jsonl"))
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    found = glob.glob(os.path.join(glob.escape(config), "projects", "*", glob.escape(session) + ".jsonl"))
+    return max(found, key=os.path.getmtime) if found else None
 
 
 def parse_instant(text):
@@ -105,37 +114,152 @@ def parse_instant(text):
     return instant
 
 
-def orchestrator_usage(spec, since):
-    """Sum the assistant turns of the session transcript. One API message is written
-    on several lines (one per content block) with the same usage: count it once."""
-    empty = dict.fromkeys(ORCH_FIELDS)
+def transcript_usage(spec, since=None, offset=None, carried_ids=()):
+    """Read the session transcript from byte `offset` on, or from the instant `since`.
+    A line is stamped when it is queued, not when it is written: a notification queued
+    before a `log` and written after it carries the earlier stamp, so rounds split on
+    the file position.
+
+    orch_*: the assistant turns, fixes between two lines included. One API message
+    is written on several lines (one per content block) with the same usage: count
+    it once.
+    tokens, agent_models, reviewers, waiting: the reviewer agents, as the fan-out
+    hook counts them (fixers, planners and searches stay out), launched since then.
+    tokens adds up their notifications since then, plus those of `carried_ids`, the
+    reviewers the previous line was logged without (`carried`). A notification
+    carries the agent's last context size; a resumed agent notifies again and each
+    one adds up, as the harness reports them. waiting: reviewers with no total yet."""
     path = transcript_path(spec) if spec else None
     if not path:
-        return empty
+        return None
     messages = {}
+    reviewer_calls = set()
+    models = {}
+    tokens = {}
     try:
-        with open(path, encoding="utf-8") as fh:
-            for number, line in enumerate(fh):
+        with open(path, "rb") as fh:
+            position = 0
+            for number, raw in enumerate(fh):
+                start, position = position, position + len(raw)
                 try:
-                    entry = json.loads(line)
-                    if entry.get("type") != "assistant":
+                    entry = json.loads(raw)
+                    recent = ((offset is None or start >= offset)
+                              and (not since or parse_instant(entry["timestamp"]) >= since))
+                    kind = entry.get("type")
+                    message = entry.get("message") or {}
+                    content = message.get("content")
+                    blocks = content if isinstance(content, list) else []
+                    if kind == "assistant":
+                        reviewer_calls.update(
+                            block["id"] for block in blocks if block.get("type") == "tool_use"
+                            and fanout_cap.is_reviewer_launch(
+                                {"tool_name": block.get("name"), "tool_input": block.get("input")}))
+                        if recent:
+                            usage = message["usage"]
+                            key = message.get("id") or f"line-{number}"
+                            messages[key] = (usage.get("output_tokens") or 0,
+                                             sum(usage.get(name) or 0 for name in (
+                                                 "input_tokens", "cache_creation_input_tokens",
+                                                 "cache_read_input_tokens")))
                         continue
-                    if since and parse_instant(entry["timestamp"]) < since:
+                    result = entry.get("toolUseResult")
+                    if kind == "user" and isinstance(result, dict):
+                        agent = result.get("agentId")
+                        if not agent or not {block.get("tool_use_id") for block in blocks} & reviewer_calls:
+                            continue
+                        if recent and result.get("resolvedModel"):
+                            models[agent] = result["resolvedModel"]
+                            if isinstance(result.get("totalTokens"), int):
+                                tokens[agent] = result["totalTokens"]
                         continue
-                    message = entry["message"]
-                    usage = message["usage"]
-                    key = message.get("id") or f"line-{number}"
-                    messages[key] = (usage.get("output_tokens") or 0,
-                                     sum(usage.get(name) or 0 for name in (
-                                         "input_tokens", "cache_creation_input_tokens",
-                                         "cache_read_input_tokens")))
+                    if not recent:
+                        continue
+                    notice = notified_tokens(entry, content)
+                    if notice and (notice[0] in models or notice[0] in carried_ids):
+                        tokens[notice[0]] = tokens.get(notice[0], 0) + notice[1]
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
     except OSError:
-        return empty
+        return None
     return {"orch_turns": len(messages),
             "orch_output": sum(output for output, _ in messages.values()),
-            "orch_context": sum(context for _, context in messages.values())}
+            "orch_context": sum(context for _, context in messages.values()),
+            "tokens": sum(tokens.values()) if tokens else None,
+            "agent_models": dict(sorted(collections.Counter(models.values()).items())),
+            "reviewers": len(models),
+            "carried": sum(used for agent, used in tokens.items() if agent not in models),
+            "waiting": sorted(set(models) - set(tokens))}
+
+
+def notified_tokens(entry, content):
+    """(agent id, tokens) of an agent's end notification, else None. The id is the
+    first tag; the count is the attachment's own field, or the last tag of a user
+    message, since the report quoted in between may hold any tag."""
+    if entry.get("type") == "attachment":
+        notice = entry["attachment"]
+        if notice.get("commandMode") != "task-notification":
+            return None
+        text, used = notice.get("prompt", ""), notice["usage"]["totalTokens"]
+    elif entry.get("type") == "user" and isinstance(content, str):
+        counts = re.findall(r"<subagent_tokens>(\d+)</subagent_tokens>", content)
+        text, used = content, int(counts[-1]) if counts else None
+    else:
+        return None
+    # Anchored: a message that quotes a notification is not one.
+    agent = re.match(r"\s*<task-notification>\s*<task-id>(\w+)</task-id>", text)
+    return (agent.group(1), used) if agent and isinstance(used, int) else None
+
+
+def cost_line(row, declared, carried):
+    if row["tokens"] is None:
+        reviewers = "not measured"
+    elif declared:
+        reviewers = f"{row['tokens']} tokens (declared)"
+    else:
+        notes = [", ".join(f"{model} {count}" for model, count in row["agent_models"].items())]
+        if carried:
+            notes.append(f"{carried} carried from the previous line")
+        if row["reviewers_without_total"]:
+            notes.append(f"{row['reviewers_without_total']} without a total")
+        reviewers = f"{row['tokens']} tokens ({'; '.join(note for note in notes if note)})"
+    orchestrator = ("not measured" if row["orch_output"] is None
+                    else f"{row['orch_output']} out / {row['orch_context']} context")
+    return f"cost: reviewers {reviewers}, orchestrator {orchestrator}"
+
+
+def round_start_path(session_id):
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", session_id)
+    return os.path.join(tempfile.gettempdir(), f"senior-review-start-{safe}.txt")
+
+
+def round_start():
+    """(transcript size, reviewers the line was logged without) saved by the last
+    `last` or `log` of this session, else None."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    try:
+        with open(round_start_path(session)) as fh:
+            size, *carried_ids = fh.read().split()
+        return int(size), carried_ids
+    except (TypeError, OSError, ValueError):
+        return None
+
+
+def open_round(carried_ids=()):
+    """`last` opens a round and `log` closes one, which opens the next: agents launched
+    from here on belong to the next line. Also resets the fan-out cap."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        return
+    fanout_cap.reset(session)
+    try:
+        size = os.path.getsize(transcript_path("auto") or "")
+        with open(round_start_path(session), "w") as fh:
+            fh.write(" ".join([str(size), *carried_ids]))
+    except OSError as error:
+        with contextlib.suppress(OSError):
+            os.remove(round_start_path(session))
+        print(f"[learn] round start not saved ({error}): the next line will not measure tokens",
+              file=sys.stderr)
 
 
 def project_name(repo):
@@ -319,9 +443,9 @@ def journal_lock(journal):
 
 def cmd_log(args):
     with journal_lock(args.journal):
-        status = append_run(args)
-    if status == 0 and os.environ.get("CLAUDE_CODE_SESSION_ID"):
-        fanout_cap.reset(os.environ["CLAUDE_CODE_SESSION_ID"])
+        status, carried_ids = append_run(args)
+    if status == 0:
+        open_round(carried_ids)
     return status
 
 
@@ -341,24 +465,54 @@ def append_run(args):
         "fixed": args.fixed, "rejected": args.rejected, "deferred": args.deferred,
         "model": args.model or None,
         "skill_version": skill_version(),
-        **orchestrator_usage(args.transcript, args.since),
     }
+    # The saved size is the one of this session's own file.
+    start = round_start() if args.transcript == "auto" and not args.since else None
+    measured = None
+    if args.transcript == "auto" and args.since is None and start is None:
+        print("[learn] no round start (no `last` in this session, or its file is gone): "
+              "tokens not measured")
+    else:
+        measured = transcript_usage(args.transcript, args.since, *(start or (None, ())))
+    if measured:
+        if measured["reviewers"] != args.agents:
+            print(f"[learn] {measured['reviewers']} blind-reviewer launch(es) in this round, "
+                  f"--agents says {args.agents}")
+        waiting = measured.pop("waiting")
+        if waiting and not args.allow_pending:
+            print(f"[learn] run NOT logged: no token total yet for reviewer(s) "
+                  f"{', '.join(waiting)}. Their report comes before their end notification: "
+                  "run any tool call, then `log` again. A reviewer that was stopped never "
+                  "notifies: give --allow-pending.", file=sys.stderr)
+            return 2, ()
+        measured["reviewers_without_total"] = len(waiting)
+        carried = measured.pop("carried")
+        del measured["reviewers"]
+    else:
+        carried, waiting = 0, []
+        measured = {**dict.fromkeys(ORCH_FIELDS), "tokens": None, "agent_models": None,
+                    "reviewers_without_total": None}
+    declared = measured["tokens"] is None and args.tokens is not None
+    if measured["tokens"] is None:
+        measured["tokens"] = args.tokens
+    row.update(measured)
     problems = validate(row)
     if not problems:
         row["pending"] = pending_findings(row)
     if problems:
         for problem in problems:
             print(f"[learn] run NOT logged: {problem}", file=sys.stderr)
-        return 2
+        return 2, ()
     os.makedirs(os.path.dirname(os.path.abspath(args.journal)), exist_ok=True)
     with open(args.journal, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, ensure_ascii=True) + "\n")
     print(f"[learn] run logged: {row['project']}/{row['branch']} round {row['round']}, "
-          f"{row['confirmed']}/{row['raised']} confirmed")
+          f"{row['confirmed']}/{row['raised']} confirmed; {cost_line(row, declared, carried)}")
     sizes = memory_sizes(args.journal)
     if sizes:
         print(f"[learn] memories: {sizes}")
-    return 0
+    # Logged without them: their late totals belong to the next line.
+    return 0, waiting
 
 
 def refuse_outcome(*problems):
@@ -437,8 +591,7 @@ def cmd_last(args):
     print(json.dumps(report, ensure_ascii=False))
     # `last` opens a round (Step 0). Reviewer-typed agents launched earlier in the
     # session for an audit or a check are not part of this round's fan-out.
-    if os.environ.get("CLAUDE_CODE_SESSION_ID"):
-        fanout_cap.reset(os.environ["CLAUDE_CODE_SESSION_ID"])
+    open_round()
     return 0
 
 
@@ -489,10 +642,12 @@ def main(argv=None):
     # the per-model table of `learn` needs it, and the orchestrator always knows it.
     log.add_argument("--model", required=True, type=lambda name: name.strip().lower(),
                      help="model of the dimension reviewers, e.g. sonnet")
-    log.add_argument("--transcript", help="session transcript path, or `auto`; sums the "
-                     "orchestrator turns into orch_* (null when unreadable)")
+    log.add_argument("--transcript", default="auto", help="session transcript path, "
+                     "default `auto`; fills orch_*, tokens and agent_models")
+    log.add_argument("--allow-pending", action="store_true", help="log even if a reviewer "
+                     "launched in the round has no token total (stopped or killed)")
     log.add_argument("--since", type=parse_instant, help="ISO instant; earlier transcript "
-                     "lines are ignored (start of this review)")
+                     "lines are ignored (default with `auto`: where the previous `last` or `log` of the session left the file)")
 
     outcome = sub.add_parser("outcome")
     target_args(outcome)

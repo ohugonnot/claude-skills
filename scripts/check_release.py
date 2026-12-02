@@ -11,6 +11,8 @@ Exit 1 when a check fails, 2 on a usage error. What it checks:
 - links: in a plugin's SKILL.md, reference/*.md and agents/*.md, every
   `reference/*.md` named exists and every `§ N` cited is a numbered heading of
   that plugin's SKILL.md or of the citing file itself;
+- evals: a `tool_used` grader can pass; `min` defaults to 1, so `max: 0` without
+  `min: 0` fails every run;
 - new text: compared file by file with the base version, a changed or untracked
   file must not hold more em dashes, nor more words of the private denylist, than
   before; file names are scanned too. The denylist lives outside this public repo
@@ -49,7 +51,7 @@ def main():
     args = parser.parse_args()
     try:
         base = args.base or default_base()
-        failures = check_versions() + check_links() + check_new_text(base, args.no_denylist)
+        failures = check_versions() + check_links() + check_evals() + check_new_text(base, args.no_denylist)
     except (UsageError, OSError, ValueError, KeyError) as error:
         print(f"ERROR {error}")
         return 2
@@ -114,6 +116,47 @@ def check_links():
                     if ref not in known:
                         failures.append(f"{where}: cites § {ref}, which is not a heading of {skill.relative_to(ROOT)}")
     return sorted(set(failures))
+
+
+def check_evals(root=ROOT):
+    try:
+        import yaml
+    except ImportError:
+        raise UsageError("PyYAML is needed to read the eval cases (pip install pyyaml)")
+    failures = []
+    for case in sorted(root.glob("plugins/*/evals/**/case.yaml")):
+        where = case.relative_to(root)
+        try:
+            text = case.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            failures.append(f"{where}: unreadable ({error})")
+            continue
+        try:
+            data = yaml.safe_load(text)
+        # The loader fails in many ways on bad input (a date such as 2001-13-45 is a
+        # ValueError, `!!bool maybe` a KeyError): all of them mean invalid YAML.
+        except Exception as error:
+            reason = str(error).splitlines()[0] if str(error) else type(error).__name__
+            failures.append(f"{where}: not valid YAML ({reason})")
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("graders"), list):
+            failures.append(f"{where}: no list of graders")
+            continue
+        for grader in data["graders"]:
+            if not isinstance(grader, dict):
+                failures.append(f"{where}: a grader that is not a mapping ({grader!r})")
+                continue
+            if grader.get("type") != "tool_used" or "max" not in grader:
+                continue
+            low, high = grader.get("min", 1), grader["max"]
+            # YAML reads `true` as a bool, which Python takes for 1.
+            if not all(isinstance(bound, int) and not isinstance(bound, bool) for bound in (low, high)):
+                failures.append(f"{where}: grader {grader.get('name')!r} has a min or max "
+                                "that is not a whole number")
+            elif low > high:
+                failures.append(f"{where}: grader {grader.get('name')!r} expects "
+                                f"{low}..{high} calls and can never pass")
+    return failures
 
 
 def default_base():

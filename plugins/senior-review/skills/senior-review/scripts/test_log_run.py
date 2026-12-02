@@ -39,6 +39,14 @@ class LogRunTest(unittest.TestCase):
         sh(self.repo, "git", "remote", "add", "origin", "git@gitlab.com:team/shop.git")
         self.commit("a.txt", "one\n")
         sh(self.repo, "git", "checkout", "-q", "-b", "feat")
+        # Run inside a Claude Code session, `auto` would read that session's transcript
+        # and the round stamp would land in the shared temp folder.
+        env = {key: value for key, value in os.environ.items()
+               if key not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR")}
+        for patcher in (mock.patch.dict(os.environ, env, clear=True),
+                        mock.patch.object(tempfile, "tempdir", self.tmp.name)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -343,9 +351,9 @@ class LogRunTest(unittest.TestCase):
 
     def write_transcript(self, *entries):
         path = os.path.join(self.tmp.name, "session.jsonl")
-        with open(path, "w") as fh:
+        with open(path, "w", encoding="utf-8") as fh:
             for entry in entries:
-                fh.write(json.dumps(entry) + "\n")
+                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
         return path
 
     def assistant(self, stamp, output, fresh, created, read, message_id=None):
@@ -389,11 +397,222 @@ class LogRunTest(unittest.TestCase):
         for row in self.rows():
             self.assertEqual([row[key] for key in log_run.ORCH_FIELDS], [None, None, None])
 
-    def test_auto_transcript_path_follows_cwd_and_session(self):
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "abc"}), \
-                mock.patch.object(os, "getcwd", return_value="/home/me/.cfg/proj"):
+    def launch(self, stamp, agent, model, kind="blind-reviewer", tokens=None):
+        """The Agent call and its result: a foreground agent when tokens is given,
+        else a background launch that notifies later."""
+        call = f"toolu_{agent}"
+        result = {"agentId": agent, "resolvedModel": model}
+        if tokens is None:
+            result.update(status="async_launched", isAsync=True)
+        else:
+            result.update(status="completed", totalTokens=tokens)
+        return [{"type": "assistant", "timestamp": stamp, "message": {
+                    "id": f"msg_{agent}", "usage": {"output_tokens": 1},
+                    "content": [{"type": "tool_use", "id": call, "name": "Agent",
+                                 "input": {"subagent_type": kind}}]}},
+                {"type": "user", "timestamp": stamp, "toolUseResult": result, "message": {
+                    "content": [{"type": "tool_result", "tool_use_id": call}]}}]
+
+    def notice_text(self, agent, tokens):
+        # The report may quote any tag, the closing one included.
+        return (f"<task-notification>\n<task-id>{agent}</task-id>\n<status>completed</status>\n"
+                f"<result>{agent} quotes <task-id>other</task-id>, <subagent_tokens>9"
+                f"</subagent_tokens> and </task-notification></result>\n<usage><subagent_tokens>"
+                f"{tokens}</subagent_tokens><tool_uses>3</tool_uses></usage>\n</task-notification>")
+
+    def notification(self, stamp, agent, tokens):
+        return {"type": "attachment", "timestamp": stamp, "attachment": {
+            "type": "queued_command", "commandMode": "task-notification",
+            "prompt": self.notice_text(agent, tokens), "usage": {"totalTokens": tokens}}}
+
+    def user_notification(self, stamp, agent, tokens):
+        return {"type": "user", "timestamp": stamp,
+                "message": {"content": self.notice_text(agent, tokens)}}
+
+    def test_reviewer_tokens_and_models_come_from_the_transcript(self):
+        path = self.write_transcript(
+            *self.launch("2026-10-29T09:00:00.000Z", "early", "claude-opus-5-5"),
+            *self.launch("2026-10-29T09:00:10.000Z", "fgearly", "claude-opus-5-5", tokens=7000),
+            *self.launch("2026-10-29T09:00:20.000Z", "fixer0", "claude-opus-5-5", kind="tdd-executor"),
+            *self.launch("2026-10-29T10:00:00.000Z", "bg", "claude-opus-5-5"),
+            *self.launch("2026-10-29T10:00:01.000Z", "twin", "claude-sonnet-5-5"),
+            *self.launch("2026-10-29T10:00:02.000Z", "fixer", "claude-opus-5-5", kind="tdd-executor"),
+            # Launched before the window, and no previous line was logged without it: not carried.
+            self.notification("2026-10-29T10:05:00.000Z", "early", 9000),
+            self.notification("2026-10-29T10:05:30.000Z", "fixer0", 4000),
+            self.notification("2026-10-29T10:06:00.000Z", "bg", 100),
+            self.notification("2026-10-29T10:06:30.000Z", "fixer", 5000),
+            # A resumed agent notifies again; this time as a user message.
+            self.user_notification("2026-10-29T10:09:00.000Z", "bg", 50),
+            self.user_notification("2026-10-29T10:09:10.000Z", "twin", 20),
+            {"type": "attachment", "timestamp": "2026-10-29T10:09:30.000Z", "attachment": {
+                "type": "queued_command", "commandMode": "prompt",
+                "prompt": self.notice_text("bg", 400), "usage": {"totalTokens": 400}}},
+            *self.launch("2026-10-29T10:10:00.000Z", "fg", "claude-sonnet-5-5", tokens=30))
+        code, out, _ = self.run_cmd("log", *COUNTS, "--transcript", path,
+                                    "--since", "2026-10-29T09:30:00Z")
+        row = self.rows()[0]
+        self.assertEqual(code, 0)
+        self.assertEqual(row["tokens"], 200)
+        self.assertEqual(row["agent_models"], {"claude-opus-5-5": 1, "claude-sonnet-5-5": 2})
+        self.assertIn("cost: reviewers 200 tokens (claude-opus-5-5 1, claude-sonnet-5-5 2), "
+                      "orchestrator 4 out / 0 context", out)
+        self.assertIn("3 blind-reviewer launch(es) in this round, --agents says 2", out)
+
+    def test_matching_counts_print_no_warning(self):
+        path = self.write_transcript(
+            *self.launch("2026-10-29T10:00:00.000Z", "one", "claude-sonnet-5-5", tokens=10),
+            *self.launch("2026-10-29T10:00:01.000Z", "two", "claude-sonnet-5-5", tokens=20))
+        code, out, _ = self.run_cmd("log", *COUNTS, "--transcript", path)
+        self.assertEqual((code, len(self.rows())), (0, 1))
+        self.assertNotIn("in this round", out)
+        self.assertNotIn("without a total", out)
+
+    def test_a_reviewer_without_a_total_refuses_the_line(self):
+        path = self.write_transcript(
+            *self.launch("2026-10-29T10:00:00.000Z", "done", "claude-sonnet-5-5", tokens=10),
+            *self.launch("2026-10-29T10:00:01.000Z", "busy", "claude-sonnet-5-5"))
+        code, _, err = self.run_cmd("log", *COUNTS, "--transcript", path)
+        self.assertEqual(code, 2)
+        self.assertIn("busy", err)
+        self.assertFalse(os.path.exists(self.journal))
+        code, out, _ = self.run_cmd("log", *COUNTS, "--transcript", path, "--allow-pending")
+        row = self.rows()[0]
+        self.assertEqual((code, row["tokens"], row["reviewers_without_total"]), (0, 10, 1))
+        self.assertIn("cost: reviewers 10 tokens (claude-sonnet-5-5 2; 1 without a total)", out)
+
+    def test_a_quoted_notification_is_not_counted(self):
+        path = self.write_transcript(
+            *self.launch("2026-10-29T10:00:00.000Z", "one", "claude-sonnet-5-5", tokens=10),
+            {"type": "user", "timestamp": "2026-10-29T10:01:00.000Z", "message": {
+                "content": "Another session sent a message: " + self.notice_text("one", 5000)}})
+        self.run_cmd("log", *COUNTS, "--transcript", path)
+        self.assertEqual(self.rows()[0]["tokens"], 10)
+
+    def test_unreadable_transcript_keeps_the_given_tokens(self):
+        missing = os.path.join(self.tmp.name, "absent.jsonl")
+        _, out, _ = self.run_cmd("log", *COUNTS, "--transcript", missing)
+        row = self.rows()[0]
+        self.assertEqual((row["tokens"], row["agent_models"]), (1000, None))
+        self.assertIn("cost: reviewers 1000 tokens (declared), orchestrator not measured", out)
+        self.assertNotIn("in this round", out)
+        _, out, _ = self.run_cmd("log", *without(COUNTS, "--tokens"), "--transcript", missing)
+        self.assertIn("cost: reviewers not measured, orchestrator not measured", out)
+
+    def test_transcript_without_agents_keeps_the_given_tokens(self):
+        path = self.write_transcript(self.assistant("2026-10-29T10:00:00.000Z", 10, 1, 100, 1000))
+        self.run_cmd("log", *COUNTS, "--transcript", path)
+        row = self.rows()[0]
+        self.assertEqual((row["tokens"], row["agent_models"]), (1000, {}))
+
+    def session_transcript(self, *entries, mode="w"):
+        """This session's file, in a project folder that is not the cwd's."""
+        folder = os.path.join(self.tmp.name, "config", "projects", "-elsewhere")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "sess.jsonl"), mode, encoding="utf-8") as fh:
+            for entry in entries:
+                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def session(self):
+        return mock.patch.dict(os.environ, {
+            "CLAUDE_CODE_SESSION_ID": "sess",
+            "CLAUDE_CONFIG_DIR": os.path.join(self.tmp.name, "config")})
+
+    def test_each_round_is_read_from_where_the_previous_last_or_log_left_the_file(self):
+        self.session_transcript(
+            self.assistant("2026-10-29T09:00:00.000Z", 10, 1, 100, 1000),
+            # Sizes are bytes: a line in French must not shift the round's start.
+            {"type": "user", "timestamp": "2026-10-29T09:10:00.000Z",
+             "message": {"content": "relis le diff : réécrit, déjà vérifié \u2014 merci"}},
+            *self.launch("2026-10-29T09:30:00.000Z", "audit", "claude-sonnet-5-5"))
+        with self.session():
+            self.run_cmd("last")
+            self.session_transcript(
+                *self.launch("2026-10-29T09:40:00.000Z", "first", "claude-sonnet-5-5"),
+                *self.launch("2026-10-29T10:05:00.000Z", "second", "claude-sonnet-5-5"),
+                self.notification("2026-10-29T10:06:00.000Z", "second", 300), mode="a")
+            self.run_cmd("log", *COUNTS, "--allow-pending")
+            # Queued before the log, written after it: the line's stamp is the earlier one.
+            # The audit, launched before `last`, belongs to no line.
+            self.session_transcript(
+                self.notification("2026-10-29T10:06:20.000Z", "audit", 9000),
+                self.notification("2026-10-29T10:06:30.000Z", "first", 7),
+                *self.launch("2026-10-29T10:15:00.000Z", "third", "claude-opus-5-5", tokens=40),
+                mode="a")
+            _, out, _ = self.run_cmd("log", *COUNTS)
+        first, second = self.rows()
+        self.assertEqual((first["tokens"], first["agent_models"], first["orch_turns"]),
+                         (300, {"claude-sonnet-5-5": 2}, 2))
+        self.assertEqual((second["tokens"], second["agent_models"]), (47, {"claude-opus-5-5": 1}))
+        self.assertIn("(claude-opus-5-5 1; 7 carried from the previous line)", out)
+
+    def test_the_newest_session_file_wins(self):
+        for folder, mtime in (("-b-old", 1000), ("-a-new", 2000)):
+            path = os.path.join(self.tmp.name, "config", "projects", folder, "sess.jsonl")
+            os.makedirs(os.path.dirname(path))
+            open(path, "w").close()
+            os.utime(path, (mtime, mtime))
+        with self.session():
+            self.assertTrue(log_run.transcript_path("auto").endswith("-a-new/sess.jsonl"))
+
+    def test_given_since_wins_over_the_round_start(self):
+        self.session_transcript(
+            *self.launch("2026-10-29T10:05:00.000Z", "early", "claude-sonnet-5-5", tokens=300),
+            *self.launch("2026-10-29T10:15:00.000Z", "late", "claude-sonnet-5-5", tokens=40))
+        with self.session():
+            self.run_cmd("last")
+            self.run_cmd("log", *COUNTS, "--since", "2026-10-29T10:10:00Z")
+        self.assertEqual(self.rows()[0]["tokens"], 40)
+
+    def test_a_given_transcript_is_read_whole_in_a_session(self):
+        # Longer than the given file: its saved size would skip that file whole.
+        self.session_transcript(*[self.assistant("2026-10-29T09:00:00.000Z", 10, 1, 100, 1000)] * 20)
+        path = self.write_transcript(
+            *self.launch("2026-10-29T10:05:00.000Z", "one", "claude-sonnet-5-5", tokens=300))
+        with self.session():
+            self.run_cmd("last")
+            self.run_cmd("log", *COUNTS, "--transcript", path)
+        self.assertEqual(self.rows()[0]["tokens"], 300)
+
+    def test_without_a_round_start_the_session_is_not_summed(self):
+        self.session_transcript(
+            *self.launch("2026-10-29T10:05:00.000Z", "audit", "claude-opus-5-5", tokens=50000))
+        with self.session():
+            with open(log_run.round_start_path("sess"), "w") as fh:
+                fh.write("not an instant")
+            code, out, _ = self.run_cmd("log", *COUNTS)
+        row = self.rows()[0]
+        self.assertEqual(code, 0)
+        self.assertEqual((row["tokens"], row["agent_models"], row["orch_turns"]), (1000, None, None))
+        self.assertIn("no round start", out)
+        self.assertNotIn("in this round", out)
+
+    def test_auto_looks_under_home_without_a_config_dir(self):
+        home = os.path.join(self.tmp.name, "home")
+        folder = os.path.join(home, ".claude", "projects", "-elsewhere")
+        os.makedirs(folder)
+        open(os.path.join(folder, "sess.jsonl"), "w").close()
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "sess", "HOME": home}):
+            self.assertEqual(log_run.transcript_path("auto"), os.path.join(folder, "sess.jsonl"))
+
+    def test_an_unsaved_round_start_does_not_fail_the_log(self):
+        self.session_transcript(self.assistant("2026-10-29T09:00:00.000Z", 10, 1, 100, 1000))
+        with self.session():
+            self.run_cmd("last")
+            self.assertIsNotNone(log_run.round_start())
+            # The transcript is gone: its size cannot be read, the old start must not stay.
+            os.remove(log_run.transcript_path("auto"))
+            code, _, err = self.run_cmd("log", *COUNTS)
+            self.assertIsNone(log_run.round_start())
+        self.assertEqual(code, 0)
+        self.assertIn("round start not saved", err)
+
+    def test_auto_finds_the_session_file_whatever_the_cwd(self):
+        self.session_transcript()
+        with self.session():
             path = log_run.transcript_path("auto")
-        self.assertTrue(path.endswith("/.claude/projects/-home-me--cfg-proj/abc.jsonl"))
+        self.assertEqual(path, os.path.join(self.tmp.name, "config", "projects", "-elsewhere",
+                                            "sess.jsonl"))
 
     def test_check_reports_bad_lines_and_skips_legacy(self):
         os.makedirs(os.path.dirname(self.journal))

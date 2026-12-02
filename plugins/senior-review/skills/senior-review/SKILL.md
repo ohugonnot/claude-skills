@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.32.2** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.33.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -21,8 +21,6 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 7. **Journal** par `log_run.py`, learnings, ledger.
 
 ## Étape 0 — Arguments, scope et tier
-
-Noter d'abord l'instant de départ : `start=$(date -u +%FT%TZ)` (repris par `log_run.py log --since`, Étape 7).
 
 **`learn`** en premier argument : pas de revue, suivre `reference/learn.md` (propositions sur ce fichier jamais appliquées sans validation).
 
@@ -127,7 +125,7 @@ Rapport structuré et concis, qui **commente le code, jamais l'auteur** ; chaque
 
 Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. Le changement améliore la base. »), le silence est une feature. Le seuil de greenlight : le changement **améliore** la base, pas « est parfait ».
 
-**Coût mesuré, pas espéré** : sommer les `subagent_tokens` retournés par chaque appel `Agent` du run (reviewers + refuteurs) pour la ligne `coût:` — mesure objective, base de comparaison avant/après toute optimisation du skill.
+**Coût mesuré, pas espéré** : la ligne `coût:` reprend celle qu'imprime `log_run.py log` (Étape 7, lancé avant d'afficher le rapport), base de comparaison de toute optimisation du skill.
 
 Verdict `approve` ET un skill `branch-wrap-up` disponible ET la cible est du travail local non clôturé (working tree/branche, pas une PR déjà ouverte) → suggérer en une ligne `branch-wrap-up --no-review` pour la clôture (commit/push/MR-PR), la review étant faite.
 
@@ -143,7 +141,7 @@ Contrat : on boucle tant qu'un tour a modifié du code ; arrêt au premier tour 
 
 ## Étape 7 — Learnings (ledger de branche + mémoire par repo + lessons cross-projet)
 
-- **Ligne de run** : une par revue, TOUJOURS, quel que soit le projet, la branche ou le verdict, **écrite par le script et jamais à la main** : `python3 <skill>/scripts/log_run.py log --tier … --verdict … --model … --loc N --raised N --confirmed N --dropped-gate N --refuted-panel N --agents N [--transcript auto --since <start>]` (valeurs admises et options : `log_run.py log --help`). Ce sont des comptes, jamais des estimations : `--tokens` s'omet plutôt que s'estimer, `--fixed`/`--rejected`/`--deferred` viennent de l'utilisateur ou de la boucle, jamais du jugement du modèle. **Exit ≠ 0 = les compteurs sont faux** : recompter et relancer, jamais contourner par un `echo >>`. Invariants, champs dérivés et `orch_*` (ajoutés au `coût:` du rapport) : `log_run.py --help`. Un `OVER CAP` imprimé se signale dans le rapport. Le journal n'est **jamais chargé** en revue, il sert à `learn`.
+- **Ligne de run** : une par revue, TOUJOURS, quel que soit le projet, la branche ou le verdict, **écrite par le script et jamais à la main** : `python3 <skill>/scripts/log_run.py log --tier … --verdict … --model … --loc N --raised N --confirmed N --dropped-gate N --refuted-panel N --agents N` (valeurs admises et options : `log_run.py log --help`). Tokens et `agent_models` des relecteurs se lisent dans le transcript, depuis le `last` ou `log` précédent. Ce sont des comptes, jamais des estimations : `--tokens` ne sert que si le transcript ne donne aucun total et s'omet plutôt que s'estimer, `--fixed`/`--rejected`/`--deferred` viennent de l'utilisateur ou de la boucle, jamais du jugement du modèle. **Exit ≠ 0 = ligne refusée** : suivre son message, jamais contourner par un `echo >>`. Lancé avant d'afficher le rapport, il imprime sa ligne `coût:` ; invariants et champs dérivés : `log_run.py --help`. Un `OVER CAP` imprimé se signale dans le rapport. Le journal n'est **jamais chargé** en revue, il sert à `learn`.
 Learnings repo, lessons, misses et ledger : règles, formats et plafonds dans `reference/memory.md`, à lire dès qu'un FP est confirmé, qu'une leçon ou un miss est à écrire, ou à partir du tour 2.
 
 ## Logs (préfixes, style factuel, pas d'emojis hors rapport final)

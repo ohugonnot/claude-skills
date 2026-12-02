@@ -24,5 +24,5 @@ Rapport structuré, concis, **commente le code jamais l'auteur**, chaque finding
 
 ## Verdict
 <approve | request-changes | needs-discussion> — <1 phrase>
-Métriques: lint <…> · typecheck <…> · tests <…/…> · SAST <…> · coût: <N agents, ~M tokens>
+Métriques: lint <…> · typecheck <…> · tests <…/…> · SAST <…> · coût: <ligne `cost:` imprimée par `log_run.py log`>
 ```
