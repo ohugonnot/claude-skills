@@ -38,7 +38,8 @@ Rules for `log`:
     two lines included), tokens (the reviewer agents' totals, as their
     notifications report them, plus late ones of the previous line) and
     agent_models (reviewers per resolved model) and reviewer_runs (one entry per
-    reviewer of the round: agent id, resolved model, tokens, task as launched,
+    reviewer of the round: agent id, resolved model, tokens, task as launched, and
+    read/out summed over its own turns from its own transcript, what it really cost;
     null when the transcript is not read; a reviewer's tokens stay null when its
     total comes after the line, and count in the next line's tokens). --model stays the declared
     reviewers' model. A reviewer of the round with no total yet refuses the line
@@ -204,10 +205,38 @@ def transcript_usage(spec, since=None, offset=None, carried_ids=()):
             "tokens": sum(tokens.values()) if tokens else None,
             "agent_models": dict(sorted(collections.Counter(models.values()).items())),
             "reviewer_runs": [{"agent": agent, "model": model, "tokens": tokens.get(agent),
-                               "task": tasks.get(agent)} for agent, model in models.items()],
+                               "task": tasks.get(agent), **agent_reading(path, agent)}
+                              for agent, model in models.items()],
             "reviewers": len(models),
             "carried": sum(used for agent, used in tokens.items() if agent not in models),
             "waiting": sorted(set(models) - set(tokens))}
+
+
+def agent_reading(transcript, agent):
+    """What a reviewer paid for, summed over its own turns: `read` is the context it
+    re-read each turn (cache included), `out` what it wrote. The notified total is only
+    its last context size, several times less. None when its file is gone."""
+    own = os.path.join(os.path.splitext(transcript)[0], "subagents", f"agent-{agent}.jsonl")
+    messages = {}
+    try:
+        with open(own, "rb") as fh:
+            for number, raw in enumerate(fh):
+                try:
+                    entry = json.loads(raw)
+                    if entry.get("type") != "assistant":
+                        continue
+                    message = entry["message"]
+                    usage = message["usage"]
+                    messages[message.get("id") or f"line-{number}"] = (
+                        sum(usage.get(name) or 0 for name in (
+                            "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+                        usage.get("output_tokens") or 0)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return {"read": None, "out": None}
+    return {"read": sum(read for read, _ in messages.values()),
+            "out": sum(out for _, out in messages.values())}
 
 
 def notified_tokens(entry, content):
@@ -243,6 +272,10 @@ def cost_line(row, declared, carried):
         reviewers = f"{row['tokens']} tokens ({'; '.join(note for note in notes if note)})"
     orchestrator = ("not measured" if row["orch_output"] is None
                     else f"{row['orch_output']} out / {row['orch_context']} context")
+    runs = row.get("reviewer_runs") or []
+    if runs and all(run["read"] is not None for run in runs):
+        reviewers += (f"; reviewers read {sum(run['read'] for run in runs)} context"
+                      f" / {sum(run['out'] for run in runs)} out")
     return f"cost: reviewers {reviewers}, orchestrator {orchestrator}"
 
 
