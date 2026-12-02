@@ -518,6 +518,10 @@ def append_run(args):
         "fixed": args.fixed, "rejected": args.rejected, "deferred": args.deferred,
         "model": args.model or None, "nits_batch": args.nits_batch,
         "session": review_session(),
+        # A delegated run counts in the session that delegated it; its own transcript
+        # holds its reviewers.
+        "delegated": bool(os.environ.get("SENIOR_REVIEW_PARENT_SESSION")),
+        "run_session": os.environ.get("CLAUDE_CODE_SESSION_ID"),
         "skill_version": skill_version(),
     }
     # The saved size is the one of this session's own file.

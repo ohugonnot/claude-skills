@@ -29,7 +29,7 @@ class DelegateTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def call(self, *argv, answer=None, code=0, report=None):
+    def call(self, *argv, answer=None, code=0, report="# Revue\nfull report", stdout=None):
         reply = json.dumps(answer or {"result": "## Verdict\napprove", "session_id": "s1",
                                       "total_cost_usd": 1.2, "is_error": False})
 
@@ -37,7 +37,7 @@ class DelegateTest(unittest.TestCase):
             if report:
                 with open(self.report, "w", encoding="utf-8") as fh:
                     fh.write(report)
-            return finished(reply, code)
+            return finished(stdout or reply, code)
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(subprocess, "run", side_effect=session) as run, \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -62,7 +62,7 @@ class DelegateTest(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["cwd"], self.tmp.name)
         self.assertEqual(run.call_args.kwargs["env"][delegate.MARKER], "1")
         self.assertEqual(run.call_args.kwargs["env"][delegate.PARENT], "mother")
-        self.assertIn("## Verdict\napprove", out)
+        self.assertIn("full report", out)
         self.assertIn(f"session s1, cost 1.2 USD, json {self.out}; resume: python3 "
                       f"{os.path.abspath(delegate.__file__)} resume --session s1 "
                       f"--repo {self.tmp.name} --message", out)
@@ -82,6 +82,27 @@ class DelegateTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("full report", out)
         self.assertNotIn("see above", out)
+
+    def test_no_report_file_is_not_a_report(self):
+        # The last message alone may be a summary: never pass it off as the report.
+        status, _, out, _ = self.call("run", report="", answer={"result": "see above",
+                                                                "session_id": "s1"})
+        self.assertEqual(status, 4)
+        self.assertIn("[no report file", out)
+
+    def test_a_report_written_before_a_failure_is_kept(self):
+        for stdout, answer in (("API Error, no JSON", None),
+                               (None, {"session_id": "s1", "is_error": True})):
+            with self.subTest(stdout=stdout):
+                status, _, out, _ = self.call("run", stdout=stdout, answer=answer)
+                self.assertEqual(status, 2)
+                self.assertIn("[partial", out)
+                self.assertIn("full report", out)
+
+    def test_a_warning_before_the_json_answer_is_skipped(self):
+        reply = json.dumps({"result": "r", "session_id": "s1", "is_error": False})
+        status, _, _, _ = self.call("run", stdout="warning: something\n" + reply + "\n")
+        self.assertEqual(status, 0)
 
     def test_resume_answers_the_same_session(self):
         status, run, _, _ = self.call("resume", "--session", "s1", "--message", "-1")

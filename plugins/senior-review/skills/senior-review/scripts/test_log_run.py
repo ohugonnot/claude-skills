@@ -812,6 +812,10 @@ class LogRunTest(unittest.TestCase):
         with self.in_session("sess"):
             _, report, _ = self.run_cmd("last")
         self.assertEqual(json.loads(report)["session_rounds"], 3)
+        # The run's own transcript stays findable, and delegated costs stay comparable.
+        rows = [json.loads(line) for line in open(self.journal) if line.strip()]
+        self.assertEqual([(row["delegated"], row["run_session"]) for row in rows],
+                         [(False, "sess"), (True, "fresh1"), (True, "fresh2")])
 
     def test_round_cap_is_unknown_on_a_detached_head(self):
         # Detached reviews of unrelated MRs all land on branch HEAD.

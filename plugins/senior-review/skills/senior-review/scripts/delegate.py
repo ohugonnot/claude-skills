@@ -18,8 +18,10 @@ SENIOR_REVIEW_PARENT_SESSION, so its round counts in this session's round cap. T
 full JSON answer is kept in --out (default: a temp file); the last line printed
 names the session, its cost and the resume command.
 
-Exit 0 on a report, 2 when the session failed or did not answer JSON, 3 when
-already delegated (run the review here instead).
+Exit 0 on a report; 2 when the session failed or did not answer JSON (a report it
+wrote before failing is printed, marked partial); 3 when already delegated (run the
+review here instead); 4 when it wrote no report file (its last message is printed,
+marked: it may be a summary).
 """
 import argparse
 import json
@@ -70,24 +72,31 @@ def main(argv=None):
         answer = converse(args, report)
     except (OSError, ValueError) as failure:
         print(f"delegated session failed: {failure}", file=sys.stderr)
-        return 2
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump(answer, fh, ensure_ascii=False)
+        answer = None
+    failed = answer is None or bool(answer.get("is_error"))
     try:
         with open(report, encoding="utf-8") as fh:
             text = fh.read().strip()
     except OSError:
         text = ""
-    print(text or answer.get("result") or "")
+    if text:
+        print(f"[partial: the delegated session failed after writing it]\n{text}" if failed else text)
+    elif answer is not None:
+        print("[no report file: the session's last message follows, it may only be a summary]\n"
+              + (answer.get("result") or ""))
+    if answer is None:
+        return 2
+    with open(out, "w", encoding="utf-8") as fh:
+        json.dump(answer, fh, ensure_ascii=False)
     session = answer.get("session_id")
     print(f"\n[delegate] session {session}, cost {answer.get('total_cost_usd')} USD, json {out}; "
           f"resume: python3 {os.path.abspath(__file__)} resume --session {session} "
           f"--repo {os.path.abspath(args.repo)} --message \"...\"")
-    if answer.get("is_error"):
+    if failed:
         print(f"delegated session ended in error: {answer.get('subtype')} "
               f"{answer.get('errors') or ''}", file=sys.stderr)
         return 2
-    return 0
+    return 0 if text else 4
 
 
 def converse(args, report):
@@ -110,8 +119,10 @@ def converse(args, report):
     if parent:
         environ[PARENT] = parent
     finished = subprocess.run(claude, cwd=args.repo, capture_output=True, text=True, env=environ)
+    lines = finished.stdout.strip().splitlines()
     try:
-        answer = json.loads(finished.stdout)
+        # A warning printed before the answer would make the whole stdout unparsable.
+        answer = json.loads(lines[-1] if lines else "")
     except ValueError:
         raise ValueError(f"exit {finished.returncode}: "
                          f"{(finished.stderr or finished.stdout)[-2000:]}") from None
