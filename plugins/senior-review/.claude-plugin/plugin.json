@@ -1,7 +1,7 @@
 {
   "name": "senior-review",
   "description": "Senior fresh-eyes review before merge: bugs, security, design, tests, ticket alignment. Blind reviewers (reviewer != author), a verification gate where every critical finding needs a receipt, and a final pass on another model on larger reviews.",
-  "version": "1.36.2",
+  "version": "1.36.3",
   "author": {
     "name": "Odilon Hugonnot",
     "url": "https://www.web-developpeur.com"
