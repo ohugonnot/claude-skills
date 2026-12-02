@@ -520,7 +520,7 @@ def append_run(args):
         "session": review_session(),
         # A delegated run counts in the session that delegated it; its own transcript
         # holds its reviewers.
-        "delegated": bool(os.environ.get("SENIOR_REVIEW_PARENT_SESSION")),
+        "delegated": bool(os.environ.get("SENIOR_REVIEW_DELEGATED")),
         "run_session": os.environ.get("CLAUDE_CODE_SESSION_ID"),
         "skill_version": skill_version(),
     }

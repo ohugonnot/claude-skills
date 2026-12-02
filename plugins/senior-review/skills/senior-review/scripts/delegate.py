@@ -119,16 +119,23 @@ def converse(args, report):
     if parent:
         environ[PARENT] = parent
     finished = subprocess.run(claude, cwd=args.repo, capture_output=True, text=True, env=environ)
-    lines = finished.stdout.strip().splitlines()
-    try:
-        # A warning printed before the answer would make the whole stdout unparsable.
-        answer = json.loads(lines[-1] if lines else "")
-    except ValueError:
+    answer = parse_answer(finished.stdout)
+    if answer is None:
         raise ValueError(f"exit {finished.returncode}: "
                          f"{(finished.stderr or finished.stdout)[-2000:]}") from None
     if not isinstance(answer, dict):
         raise ValueError(f"answer is not an object: {finished.stdout[-2000:]}")
     return answer
+
+
+def parse_answer(stdout):
+    """The JSON answer, even with a warning printed before or after it; None if absent."""
+    for candidate in [stdout, *reversed(stdout.splitlines())]:
+        try:
+            return json.loads(candidate)
+        except ValueError:
+            continue
+    return None
 
 
 if __name__ == "__main__":

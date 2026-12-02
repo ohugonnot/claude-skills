@@ -43,7 +43,7 @@ class LogRunTest(unittest.TestCase):
         # and the round stamp would land in the shared temp folder.
         env = {key: value for key, value in os.environ.items()
                if key not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR",
-                              "SENIOR_REVIEW_PARENT_SESSION")}
+                              "SENIOR_REVIEW_PARENT_SESSION", "SENIOR_REVIEW_DELEGATED")}
         for patcher in (mock.patch.dict(os.environ, env, clear=True),
                         mock.patch.object(tempfile, "tempdir", self.tmp.name)):
             patcher.start()
@@ -804,18 +804,21 @@ class LogRunTest(unittest.TestCase):
         with self.in_session("sess"):
             self.run_cmd("log", *COUNTS)
         for delegated in ("fresh1", "fresh2"):
-            with self.in_session(delegated), \
-                    mock.patch.dict(os.environ, {"SENIOR_REVIEW_PARENT_SESSION": "sess"}):
+            with self.in_session(delegated), mock.patch.dict(os.environ, {
+                    "SENIOR_REVIEW_PARENT_SESSION": "sess", "SENIOR_REVIEW_DELEGATED": "1"}):
                 _, report, _ = self.run_cmd("last")
                 self.run_cmd("log", *COUNTS)
         self.assertEqual(json.loads(report)["session_rounds"], 2)
         with self.in_session("sess"):
             _, report, _ = self.run_cmd("last")
         self.assertEqual(json.loads(report)["session_rounds"], 3)
+        # Delegated from outside a session: no parent to count in, still a delegated run.
+        with mock.patch.dict(os.environ, {"SENIOR_REVIEW_DELEGATED": "1"}):
+            self.run_cmd("log", *COUNTS)
         # The run's own transcript stays findable, and delegated costs stay comparable.
         rows = [json.loads(line) for line in open(self.journal) if line.strip()]
         self.assertEqual([(row["delegated"], row["run_session"]) for row in rows],
-                         [(False, "sess"), (True, "fresh1"), (True, "fresh2")])
+                         [(False, "sess"), (True, "fresh1"), (True, "fresh2"), (True, None)])
 
     def test_round_cap_is_unknown_on_a_detached_head(self):
         # Detached reviews of unrelated MRs all land on branch HEAD.

@@ -99,10 +99,13 @@ class DelegateTest(unittest.TestCase):
                 self.assertIn("[partial", out)
                 self.assertIn("full report", out)
 
-    def test_a_warning_before_the_json_answer_is_skipped(self):
-        reply = json.dumps({"result": "r", "session_id": "s1", "is_error": False})
-        status, _, _, _ = self.call("run", stdout="warning: something\n" + reply + "\n")
-        self.assertEqual(status, 0)
+    def test_a_warning_around_the_json_answer_is_skipped(self):
+        answer = {"result": "r", "session_id": "s1", "is_error": False}
+        for stdout in ("warning: before\n" + json.dumps(answer) + "\n",
+                       json.dumps(answer) + "\nwarning: after\n",
+                       json.dumps(answer, indent=2)):
+            with self.subTest(stdout=stdout):
+                self.assertEqual(self.call("run", stdout=stdout)[0], 0)
 
     def test_resume_answers_the_same_session(self):
         status, run, _, _ = self.call("resume", "--session", "s1", "--message", "-1")
