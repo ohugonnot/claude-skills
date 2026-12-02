@@ -13,6 +13,9 @@ Exit 1 when a check fails, 2 on a usage error. What it checks:
   that plugin's SKILL.md or of the citing file itself;
 - evals: a `tool_used` grader can pass; `min` defaults to 1, so `max: 0` without
   `min: 0` fails every run;
+- bench: the newest CHANGELOG entry of a benched skill (BENCHED), when it is a
+  minor or major release (x.y.0), says what the recall bench gave, or why it was
+  not replayed: it names the bench ("banc");
 - new text: compared file by file with the base version, a changed or untracked
   file must not hold more em dashes, nor more words of the private denylist, than
   before; file names are scanned too. The denylist lives outside this public repo
@@ -51,7 +54,8 @@ def main():
     args = parser.parse_args()
     try:
         base = args.base or default_base()
-        failures = check_versions() + check_links() + check_evals() + check_new_text(base, args.no_denylist)
+        failures = (check_versions() + check_links() + check_evals() + check_bench()
+                    + check_new_text(base, args.no_denylist))
     except (UsageError, OSError, ValueError, KeyError) as error:
         print(f"ERROR {error}")
         return 2
@@ -156,6 +160,27 @@ def check_evals(root=ROOT):
             elif low > high:
                 failures.append(f"{where}: grader {grader.get('name')!r} expects "
                                 f"{low}..{high} calls and can never pass")
+    return failures
+
+
+# Skills with a recall bench. Its cases and results are gitignored, so the CHANGELOG
+# entry is the only trace another clone can check.
+BENCHED = ("senior-review",)
+
+
+def check_bench(root=ROOT):
+    failures = []
+    for name in BENCHED:
+        changelog = root / "plugins" / name / "skills" / name / "CHANGELOG.md"
+        if not changelog.exists():
+            continue
+        entries = re.findall(r"^- \*\*(" + VERSION + r")\*\*(.*)$", changelog.read_text(), re.M)
+        if not entries:
+            continue
+        version, text = max(entries, key=lambda entry: tuple(map(int, entry[0].split("."))))
+        if version.endswith(".0") and "banc" not in text.lower():
+            failures.append(f"{name}: CHANGELOG {version} does not say what the recall bench gave "
+                            "(\"Banc ... : N/M\") nor why it was not replayed (\"banc non rejoué : ...\")")
     return failures
 
 

@@ -70,3 +70,25 @@ class CheckEvalsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckBenchTest(unittest.TestCase):
+    def failures_for(self, changelog):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "plugins/senior-review/skills/senior-review/CHANGELOG.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("# CHANGELOG\n\n" + changelog)
+            return check_release.check_bench(root)
+
+    def test_minor_release_must_say_what_the_bench_gave(self):
+        failures = self.failures_for("- **2.1.0** (2026-12-03) : new rule.\n\n- **2.0.1** : fix, banc 3/3.\n")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("2.1.0", failures[0])
+
+    def test_minor_release_with_a_bench_figure_or_a_reason_passes(self):
+        self.assertEqual(self.failures_for("- **2.1.0** : new rule. Banc quick : 19/21.\n"), [])
+        self.assertEqual(self.failures_for("- **2.1.0** : new rule. Banc non rejoué : texte seul.\n"), [])
+
+    def test_patch_release_needs_no_bench(self):
+        self.assertEqual(self.failures_for("- **2.1.1** : typo.\n\n- **2.1.0** : old rule.\n"), [])
