@@ -15,7 +15,7 @@ argument-hint: "<numéro ou lien du ticket | !MR | description> [--trivial]"
 
 # Ticket : de la description à la MR prouvée
 
-**skill_version : 1.4.1** (historique : `CHANGELOG.md`).
+**skill_version : 1.5.0** (historique : `CHANGELOG.md`).
 
 Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge puis vert, une capture lue, un tour de revue qui ne corrige plus ni bloquant ni important. Jamais quand « ça a l'air de marcher ». Ce skill est léger exprès : il enchaîne des outils qui existent (`/issue-mr`, `/senior-review --loop`, `/branch-wrap-up`, `/relu`, chacun si disponible) et ne fait lui-même que l'orchestration et les vérifications.
 
@@ -128,6 +128,7 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 ### 3.9 Boucle de revue
 - `/senior-review --loop`, relecteurs sur le modèle fixé au § 1 (le dire dans les arguments) pour les tours 1 et 2 ; dès le tour 3, un seul relecteur Opus, imposé par le hook de `senior-review`. Cible = le working tree non commité. Son contrat d'arrêt (fichier `loop.md` du skill `senior-review`) fait foi ; l'essentiel : arrêt au premier tour qui ne corrige ni bloquant ni important, ses nits corrigés en un lot vérifié par la gate et une relecture directe ; pas de tour suivant avec un important ouvert, c'est-à-dire ni corrigé, ni tranché par l'utilisateur, ni routé ; un bloquant qui survit à deux tours, ou deux tours qui se renvoient le même arbitrage, remonte à l'utilisateur ; au 5e tour de la branche dans la session, boucle ou pas, s'arrêter et remonter l'état, les agents lancés et ce qui ne converge pas. Sans `senior-review` : appliquer cet essentiel, avec un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent) ; un relecteur muet s'y relance une fois, neuf, et un tour encore muet arrête la boucle sans la clore : son delta n'a pas été relu, le verdict est `pas prêt` et l'utilisateur décide de la suite.
 - Exception propre à ce skill : un tour dont le delta est fait uniquement de fichiers de test, sans assertion retirée ni affaiblie, sans fixture ni snapshot régénéré, sans test sauté ni délai allongé, et sans bloquant ouvert, clôt la boucle si une mutation rejouée par la session principale prouve que ces tests attrapent le défaut. Ce tour se journalise `request-changes` : `senior-review` refuse un `approve` de boucle avec des correctifs, et la clôture est portée par le rapport.
+- Audit de sécurité : la passe sur un autre modèle (passe finale de `senior-review`) part avant le tour 1, pas en fin de boucle. Sur un audit, c'est elle qui trouve les défauts de fond ; lancée en dernier, elle rouvre une boucle que des tours sur un seul modèle croyaient close.
 - Le brief des relecteurs leur interdit de modifier les sources ; après chaque tour, comparer `git diff --stat` à l'état laissé.
 - Chaque tour s'annonce en une ligne : ce qu'il relit (delta, fichiers), ses relecteurs, sa sévérité la plus haute (bloquant, important, mineur, rien). Avec `senior-review`, un relecteur muet ou partiel se relance comme il le dit, et lui seul décide ce qui reste « non couvert » ; un tour se clôt une fois ses relances rendues ou déclarées non couvertes.
 - Un bloquant ou un important : correctif par l'exécutant, puis tour suivant sur le delta. Un finding qui change la conception repasse par un plan court.
