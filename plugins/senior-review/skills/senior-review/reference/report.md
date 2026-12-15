@@ -25,6 +25,10 @@ Rapport structuré, concis, **commente le code jamais l'auteur**, chaque finding
 ## Non couvert   <sinon "rien">
 <dimension sans relecteur valide, ou reste non vérifié d'un rapport partiel, et pourquoi (planté, muet, plafond)>
 
+## À savoir (≤ 10, les plus utiles d'abord)   <sinon "rien">
+<faits de la section « Hors findings » des relecteurs, et fait exact d'un finding écarté comme défaut : vérifiés, dédupliqués, une ligne, `file:line` ; leurs décisions vont sous Spec-coverage>
+<au-delà de 10 : le chemin du fichier hors dépôt qui porte la liste entière, jamais un simple compte>
+
 ## Verdict
 <approve | request-changes | needs-discussion> — <1 phrase>
 Métriques: lint <…> · typecheck <…> · tests <…/…> · SAST <…> · coût: <ligne `cost:` imprimée par `log_run.py log`>

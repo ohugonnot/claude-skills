@@ -8,7 +8,7 @@ Format : `- [bruit|manqué|coût] <règle actionnable> — *vu sur N branches, s
 >
 > ⚠️ **Alimenté par des signaux EXTERNES uniquement**, jamais par l'auto-évaluation de la revue (principe n°5 : l'auto-correction sans oracle dégrade). Trois sources et pas d'autres : `[bruit]` = une entrée est passée en `tranché`/`hors périmètre` au ledger ; `[manqué]` = un défaut trouvé APRÈS la revue par l'user, la CI ou la prod ; `[coût]` = tour ≥ 3 sur la même branche.
 >
-> **À la lecture, ces entrées vont dans « ce qu'on NE flague PAS » — jamais dans le brief de recherche d'un reviewer.** Un miss est un filtre, pas une piste : l'injecter comme piste ancrerait le jugement et casserait l'aveuglement qui fait la valeur de la revue.
+> **À la lecture, les `[bruit]` vont dans « ce qu'on NE flague PAS » ; `[manqué]` et `[coût]` vont à l'orchestrateur. Aucun dans le brief de recherche d'un reviewer.** Un miss n'est jamais une piste : l'injecter comme piste ancrerait le jugement et casserait l'aveuglement qui fait la valeur de la revue.
 >
 > **N compte les branches, pas l'ancienneté.** Une règle vue sur trois branches est prouvée ; `N=1` est non prouvé, pas faux. Plafond 40 entrées, élaguer les `N=1` les plus anciennes d'abord.
 >

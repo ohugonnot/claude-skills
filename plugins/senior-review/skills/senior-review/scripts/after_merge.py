@@ -5,12 +5,18 @@ Why: `fixed` and `rejected` in the journal are mostly filled by the session that
 wrote the fix, so they cannot say what the review missed. This looks outside, on
 GitLab (read-only), for three signals per reviewed and merged MR:
 - fix: a later merged fix removes lines the MR had added (survives a rebase);
-- note: a comment from someone who is neither the MR author nor the current user;
+- note: a comment from someone who is neither the MR author nor the current user,
+  since the first review (a later round may already have handled it);
 - commit: a commit by someone else, pushed after the last reviewed head.
 
 A signal is a question, not a miss: a change of scope looks the same. Only the
 user answers it, with `judge`. Nothing is sent to GitLab, and the answers file
 holds no comment text.
+
+Known limits, silent in the report: the journal holds days, not hours, and one line
+of history per branch name. On a branch name used for several MRs, only one is listed,
+and it can be the wrong one when a merge and a review share a day. A fix that only
+moves lines gives no signal.
 
 Usage, from a clone of the reviewed project:
     python3 after_merge.py collect [--since-days 60] [--settle-days 7] [--all]
@@ -36,13 +42,18 @@ FIX_TITLE = re.compile(r"\b(fix|fixes|hotfix|bugfix|revert|corrige|correctif)\b"
 # A review run in a worktree is journaled under pr-<iid> or mr-<iid>.
 MR_BRANCH = re.compile(r"(?:pr|mr)-(\d+)")
 BOT = re.compile(r"(^|[_-])bot([_-]|\d|$)", re.I)
+UNKNOWN_REF = re.compile(r"could not find ref", re.I)
 SHARED_BRANCHES = {None, "", "HEAD", "main", "master", "develop"}
-# Shorter lines (`}`, `return nil`) match anywhere and prove nothing.
-MIN_LINE = 15
+# Shorter lines (`}`, `if err != nil {`) match anywhere and prove nothing.
+MIN_LINE = 16
 PAGE = 100
 
 
 class GitLabError(Exception):
+    pass
+
+
+class UnknownCommit(GitLabError):
     pass
 
 
@@ -76,9 +87,10 @@ def collect(args, fetch):
     since = (today - datetime.timedelta(days=args.since_days)).isoformat()
     settled_before = (today - datetime.timedelta(days=args.settle_days)).isoformat()
     project = log_run.project_name(args.repo)
-    branches = reviewed_branches(args.journal, project, since)
+    branches, on_shared = reviewed_branches(args.journal, project, since)
     if not branches:
-        print(f"No reviewed branch for {project} since {since}.")
+        print(f"No reviewed branch for {project} since {since} "
+              f"({on_shared} reviews on a shared branch).")
         return 0
 
     merged = fetch_pages(fetch, "projects/:id/merge_requests?state=merged&scope=all"
@@ -98,26 +110,30 @@ def collect(args, fetch):
 
     answers = read_answers(args.answers, project)
     print_report(project, settled, found, answers, args.all)
-    rebased = sum(not head_found for _, head_found in found)
+    lost_heads = sum(not head_found for _, head_found in found)
     unreadable = sum(diffs[mr["iid"]]["truncated"] for mr, _ in settled)
+    unreadable_fixes = sum(diffs[mr["iid"]]["truncated"] for mr in fixes)
     print(f"\nNot covered: {len(unmatched)} branches without a merged MR, "
           f"{len(reviewed) - len(settled)} merged less than {args.settle_days} days ago, "
-          f"{rebased} rebased after the review (commits unknown), "
-          f"{unreadable} with a diff GitLab truncates.")
+          f"{lost_heads} whose reviewed head is gone, rebased or never pushed (commits unknown), "
+          f"{unreadable} reviewed and {unreadable_fixes} fix MRs with a diff GitLab truncates, "
+          f"{on_shared} reviews on a shared branch or a detached head.")
     return 0
 
 
 def reviewed_branches(journal, project, since):
-    """branch → {"first": date, "last": date, "head": last reviewed head, "version": ...}."""
-    branches = {}
+    """Return (branch → {"first", "last", "head", "version"}, reviews tied to no branch)."""
+    branches, on_shared = {}, 0
     for _, row in log_run.read_journal(journal):
         if not row or row.get("project") != project or row.get("date", "") < since:
             continue
         if row.get("branch") in SHARED_BRANCHES:
+            on_shared += 1
             continue
         branch = branches.setdefault(row["branch"], {"first": row["date"]})
-        branch.update(last=row["date"], head=row.get("head"), version=row.get("skill_version"))
-    return branches
+        branch.update(last=row["date"], head=row.get("head") or branch.get("head"),
+                      version=row.get("skill_version"))
+    return branches, on_shared
 
 
 def match_merge_requests(branches, merged):
@@ -134,7 +150,10 @@ def match_merge_requests(branches, merged):
         if not candidates:
             unmatched.append(name)
             continue
-        mr = max(candidates, key=lambda candidate: candidate["merged_at"])
+        # A reused branch has several: the reviewed one is the first merged after the review.
+        candidates.sort(key=lambda candidate: candidate["merged_at"])
+        mr = next((candidate for candidate in candidates
+                   if candidate["merged_at"][:10] >= review["last"]), candidates[-1])
         known = reviewed.get(mr["iid"])
         # The same MR can be journaled under its branch and under pr-<iid>.
         if known is None or known[1]["last"] <= review["last"]:
@@ -146,7 +165,7 @@ def match_merge_requests(branches, merged):
 
 
 def fix_signals(reviewed, fixes, diffs):
-    """iid → signals. A removed line is charged only to the last MR that added it."""
+    """iid → signals. A removed line is charged only to the last reviewed MR that added it."""
     signals = collections.defaultdict(list)
     newest_first = sorted(reviewed, key=lambda mr: mr["merged_at"], reverse=True)
     for fix in fixes:
@@ -179,12 +198,15 @@ def human_signals(fetch, mr, review, current_user):
                 continue
             signals.append({"id": f"note:{iid}:{note['id']}",
                             "url": f"{mr['web_url']}#note_{note['id']}",
-                            "text": " ".join(note["body"].split())[:160]})
+                            "text": f"{note['created_at'][:10]} "
+                                    + " ".join(note["body"].split())[:160]})
 
     commits = fetch_pages(fetch, f"projects/:id/merge_requests/{iid}/commits")
     head = review["head"] or ""
     position = next((index for index, commit in enumerate(commits)
                      if head and commit["id"].startswith(head)), None)
+    if position is None and head and commits and precedes(fetch, head, commits[-1]):
+        position = len(commits)
     for commit in commits[:position or 0]:  # newest first
         own = commit["author_name"] in (mr["author"]["name"], current_user["name"])
         if not own and len(commit["parent_ids"]) < 2:
@@ -193,14 +215,26 @@ def human_signals(fetch, mr, review, current_user):
     return signals, position is not None
 
 
+def precedes(fetch, head, oldest):
+    """True when the review ran before the first commit, on the commit the branch starts from."""
+    if not oldest["parent_ids"]:
+        return False
+    try:
+        base = fetch(f"projects/:id/repository/merge_base?refs[]={head}"
+                     f"&refs[]={oldest['parent_ids'][0]}")
+    except UnknownCommit:
+        return False
+    return base["id"].startswith(head)
+
+
 def changed_lines(fetch, iid):
     """{"added": {path: lines}, "removed": {path: lines}, "truncated": bool} of an MR."""
     added, removed = collections.defaultdict(set), collections.defaultdict(set)
     truncated = False
     for changed in fetch_pages(fetch, f"projects/:id/merge_requests/{iid}/diffs"):
-        truncated |= bool(changed.get("too_large") or changed.get("collapsed"))
         if changed.get("generated_file"):
             continue
+        truncated |= bool(changed.get("too_large") or changed.get("collapsed"))
         for line in changed["diff"].splitlines():
             content = line[1:].strip()
             if len(content) < MIN_LINE:
@@ -209,6 +243,10 @@ def changed_lines(fetch, iid):
                 added[changed["new_path"]].add(content)
             elif line.startswith("-"):
                 removed[changed["old_path"]].add(content)
+    # On both sides of the MR, in any file: only moved or reindented.
+    moved = set().union(*added.values()) & set().union(*removed.values())
+    for lines in [*added.values(), *removed.values()]:
+        lines -= moved
     return {"added": added, "removed": removed, "truncated": truncated}
 
 
@@ -225,7 +263,7 @@ def print_report(project, settled, found, answers, show_answered):
         if not shown:
             continue
         print(f"\n!{mr['iid']} {mr['title']} (merged {mr['merged_at'][:10]}, "
-              f"last review {review['last']}, skill {review['version'] or '?'})")
+              f"reviewed {review['first']} to {review['last']}, skill {review['version'] or '?'})")
         for signal in shown:
             answer = answers.get(signal["id"])
             print(f"  {signal['id']}{f' [{answer}]' if answer else ''}  {signal['text']}")
@@ -243,7 +281,7 @@ def judge(args):
         fh.write(json.dumps(answer) + "\n")
     print(f"{args.signal}: {args.answer}")
     if args.answer == "missed":
-        print("Add the general rule to senior-review-misses.md as [manqué], "
+        print("Add to senior-review-misses.md, as [manqué], what the orchestrator must do from round 1, "
               "with no project name: reference/memory.md.")
     return 0
 
@@ -258,6 +296,8 @@ def fetch_pages(fetch, path):
     items, page = [], 1
     while True:
         batch = fetch(f"{path}{'&' if '?' in path else '?'}per_page={PAGE}&page={page}")
+        if not isinstance(batch, list):
+            raise GitLabError(f"unexpected answer for {path}")
         items += batch
         if len(batch) < PAGE:
             return items
@@ -272,8 +312,12 @@ def glab_fetcher(repo):
         except (OSError, subprocess.TimeoutExpired) as error:
             raise GitLabError(error) from error
         if proc.returncode != 0:
-            raise GitLabError(" ".join(proc.stderr.split())[:300])
-        return json.loads(proc.stdout)
+            message = " ".join(proc.stderr.split())[:300]
+            raise (UnknownCommit if UNKNOWN_REF.search(message) else GitLabError)(message)
+        try:
+            return json.loads(proc.stdout)
+        except ValueError as error:
+            raise GitLabError(f"no JSON for {path}") from error
     return fetch
 
 

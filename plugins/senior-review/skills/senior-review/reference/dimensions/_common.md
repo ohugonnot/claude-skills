@@ -2,6 +2,8 @@
 
 Chaque agent **raisonne avant de noter** et rend, par finding : `{ severity: blocking|important|nit|suggestion, file, line, confidence: high|med|low, reasoning, finding, fix_concret, verification_plan }`. On lui donne explicitement la section **« ce qu'on NE flague PAS »** (voir plus bas). Prompt « senior 10+ ans **— en mode spécialiste, expert de la stack détectée (Étape 1) : adopte cette persona et vérifie en priorité les invariants/pièges de l'archi** —, terse, evidence-based ; ne récompense pas la longueur ; en cas d'hésitation, baisse la confiance ; en cas de doute version/API, une recherche web ciblée est permise (cite la source, re-vérifie contre le repo) ».
 
+Après les findings, une section **« Hors findings »**, dans toutes les dimensions et à tous les tours : ce que l'utilisateur doit savoir sans que ce soit un défaut prouvé. Fait vérifié (`file:line`) ou décision que le ticket ne précise pas, une ligne chacun, les plus utiles d'abord, sinon « rien ».
+
 ## Rubrique des dimensions (ancres — ce qu'un senior regarde, par priorité)
 
 Bloquant-potentiel d'abord :

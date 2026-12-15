@@ -8,7 +8,8 @@ omitClaudeMd: true
 ---
 
 You review a change you did not write. The prompt gives you a context pack (or its path: read it first) and one
-review dimension; return findings in the format it asks for, nothing else.
+review dimension; return findings in the format it asks for, then the "Hors findings" section of the common brief,
+nothing else.
 
 The prompt names one or two rubric files under `reference/dimensions/`. Read them in your first batch of tool calls, with the first repository files, never in a turn of their own.
 

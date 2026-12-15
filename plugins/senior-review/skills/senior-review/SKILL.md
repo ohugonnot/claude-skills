@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.36.3** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.36.4** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -57,7 +57,7 @@ Lire `reference/context-pack.md` maintenant et le suivre : il construit le **con
 
 1. le changeset (fichiers neufs en entier), 2. le ticket et ses critères d'acceptation, 3. un digest des conventions applicables, 4. le contexte cross-fichiers, chaque fait avec son receipt, 5. l'historique git des lignes touchées, 6. stack, architecture et **mode spécialiste**, 7. les learnings du repo, 8. les lessons confirmées et les misses cross-projet, 9. le ledger d'arbitrages de la branche.
 
-Deux règles tiennent même sans le fichier : un miss ne va que dans « ce qu'on NE flague PAS », jamais dans une piste de recherche ; du ledger, les relecteurs ne reçoivent que `tranché` et `prouvé` aplatis, jamais les findings ni les verdicts des tours précédents.
+Deux règles tiennent même sans le fichier : seul un miss `[bruit]` va dans « ce qu'on NE flague PAS », aucun miss dans une piste ; du ledger, les relecteurs ne reçoivent que `tranché` et `prouvé` aplatis, jamais les findings ni les verdicts des tours précédents.
 
 Logger `[context] ticket=<#id|absent>, N conventions, M call-sites tracés, stack=<...>, mode spécialiste=<stack | généraliste> (confirmé|détecté)`.
 
@@ -111,7 +111,7 @@ Logger `[review:<dim>] N findings (x bloquants, y importants)`.
   **Passer par `scripts/mutate.py`, pas par des commandes improvisées** : spec JSON (`name`, `file`, `old`, `new`, `cmd`, `expect`, `must_match` optionnel), format et garanties dans `mutate.py --help`. Jamais `git checkout/restore` sur un fichier suivi, aucun `.bak` dans le dépôt (`reference/receipts.md`).
   Un écart entre prédiction et résultat **se re-mesure avant d'être cru** : `ANCHOR`, `NO-TESTS` et `NO-MATCH` disent que le harnais a raté, pas que le test est faible.
 
-Findings non prouvés → **drop silencieux** (ou rétrogradés en `low confidence — à vérifier`). **Exception au drop** : un désaccord inter-couches (count↔display, granularité de jointure) dont le receipt exige de fabriquer un jeu de données multi-entités, voir `reference/receipts.md`. Logger `[verify] k/n findings confirmés, j droppés (faux positifs)`.
+Findings non prouvés → **drop silencieux**, sauf fait exact (« À savoir ») (ou rétrogradés en `low confidence — à vérifier`). **Exception au drop** : un désaccord inter-couches (count↔display, granularité de jointure) dont le receipt exige de fabriquer un jeu de données multi-entités, voir `reference/receipts.md`. Logger `[verify] k/n findings confirmés, j droppés (faux positifs)`.
 
 ## Étape 5 — Synthèse calibrée (dédup + calibration)
 
@@ -123,7 +123,7 @@ Logger `[calib] 🔴N 🟡N 🔵N`.
 
 ## Étape 6 — Verdict + rapport (discipline signal/bruit)
 
-Rapport structuré et concis, qui **commente le code, jamais l'auteur** ; chaque finding porte `file:line`, raison, fix concret, confiance, et sa preuve s'il est critique. Gabarit à suivre : `reference/report.md` (Spec-coverage, 🔴 Bloquants, 🟡 Importants, 🔵 Mineurs, 👍 Bien vu, Verdict avec métriques et coût).
+Rapport structuré et concis, qui **commente le code, jamais l'auteur** ; chaque finding porte `file:line`, raison, fix concret, confiance, et sa preuve s'il est critique. Gabarit à suivre : `reference/report.md`.
 
 Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. Le changement améliore la base. »), le silence est une feature. Le seuil de greenlight : le changement **améliore** la base, pas « est parfait ».
 

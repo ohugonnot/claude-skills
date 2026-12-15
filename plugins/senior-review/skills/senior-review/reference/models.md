@@ -6,4 +6,4 @@
 
 **`blind-reviewer` absent des types du tool `Agent`** (skill installé seul, par lien sur son dossier) : proposer une fois à l'utilisateur `ln -s <skill>/../../agents/blind-reviewer.md ~/.claude/agents/`, relire avec `general-purpose` en attendant et le dire au rapport.
 
-**Fan-out par `Workflow`** : si le tool `Workflow` est disponible, le fan-out PEUT passer par un script Workflow (un `agent()` par dimension avec `schema` JSON imposé sur le format finding) — sorties validées structurellement, retries de parsing éliminés. L'interactif (AskUserQuestion) reste en conversation principale, jamais dans un workflow.
+**Fan-out par `Workflow`** : si le tool `Workflow` est disponible, le fan-out PEUT passer par un script Workflow (un `agent()` par dimension avec `schema` JSON imposé sur le format finding, plus un champ `hors_findings`) — sorties validées structurellement, retries de parsing éliminés. L'interactif (AskUserQuestion) reste en conversation principale, jamais dans un workflow.

@@ -15,7 +15,7 @@ argument-hint: "<numéro ou lien du ticket | !MR | description> [--trivial]"
 
 # Ticket : de la description à la MR prouvée
 
-**skill_version : 1.5.0** (historique : `CHANGELOG.md`).
+**skill_version : 1.5.1** (historique : `CHANGELOG.md`).
 
 Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge puis vert, une capture lue, un tour de revue qui ne corrige plus ni bloquant ni important. Jamais quand « ça a l'air de marcher ». Ce skill est léger exprès : il enchaîne des outils qui existent (`/issue-mr`, `/senior-review --loop`, `/branch-wrap-up`, `/relu`, chacun si disponible) et ne fait lui-même que l'orchestration et les vérifications.
 
@@ -23,6 +23,7 @@ Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge 
 - Avant tout commit : `python3 <dossier de ce skill>/scripts/verdict.py` sur les faits définis dans `reference/verdict.md` (§ 4). Commit, push et sortie du draft suivent sa sortie, jamais au-delà de ce que la phrase de lancement accorde (§ 1).
 - `pas prêt` : rien n'est commité ni proposé au commit. Jamais de merge, jamais de push chaîné au commit, jamais une MR remise en draft sans le demander.
 - La gate du § 3.8 se relance après le dernier correctif, boucle de revue comprise : celle de `senior-review` n'en tient pas lieu.
+- Le rapport final recopie les « Décisions non spécifiées » et « À savoir » de la revue (§ 4) : l'utilisateur ne lit que lui.
 
 Le ticket : $ARGUMENTS
 
@@ -126,7 +127,7 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 **Fini quand** : gate verte relancée par la session principale, mutation inverse rouge, e2e verts, captures lues.
 
 ### 3.9 Boucle de revue
-- `/senior-review --loop`, relecteurs sur le modèle fixé au § 1 (le dire dans les arguments) pour les tours 1 et 2 ; dès le tour 3, un seul relecteur Opus, imposé par le hook de `senior-review`. Cible = le working tree non commité. Son contrat d'arrêt (fichier `loop.md` du skill `senior-review`) fait foi ; l'essentiel : arrêt au premier tour qui ne corrige ni bloquant ni important, ses nits corrigés en un lot vérifié par la gate et une relecture directe ; pas de tour suivant avec un important ouvert, c'est-à-dire ni corrigé, ni tranché par l'utilisateur, ni routé ; un bloquant qui survit à deux tours, ou deux tours qui se renvoient le même arbitrage, remonte à l'utilisateur ; au 5e tour de la branche dans la session, boucle ou pas, s'arrêter et remonter l'état, les agents lancés et ce qui ne converge pas. Sans `senior-review` : appliquer cet essentiel, avec un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent) ; un relecteur muet s'y relance une fois, neuf, et un tour encore muet arrête la boucle sans la clore : son delta n'a pas été relu, le verdict est `pas prêt` et l'utilisateur décide de la suite.
+- `/senior-review --loop`, relecteurs sur le modèle fixé au § 1 (le dire dans les arguments) pour les tours 1 et 2 ; dès le tour 3, un seul relecteur Opus, imposé par le hook de `senior-review`. Cible = le working tree non commité. Son contrat d'arrêt (fichier `loop.md` du skill `senior-review`) fait foi ; l'essentiel : arrêt au premier tour qui ne corrige ni bloquant ni important, ses nits corrigés en un lot vérifié par la gate et une relecture directe ; pas de tour suivant avec un important ouvert, c'est-à-dire ni corrigé, ni tranché par l'utilisateur, ni routé ; un bloquant qui survit à deux tours, ou deux tours qui se renvoient le même arbitrage, remonte à l'utilisateur ; au 5e tour de la branche dans la session, boucle ou pas, s'arrêter et remonter l'état, les agents lancés et ce qui ne converge pas. Sans `senior-review` : appliquer cet essentiel, avec un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent), qui rend aussi ces deux listes (§ 4) ; un relecteur muet s'y relance une fois, neuf, et un tour encore muet arrête la boucle sans la clore : son delta n'a pas été relu, le verdict est `pas prêt` et l'utilisateur décide de la suite.
 - Exception propre à ce skill : un tour dont le delta est fait uniquement de fichiers de test, sans assertion retirée ni affaiblie, sans fixture ni snapshot régénéré, sans test sauté ni délai allongé, et sans bloquant ouvert, clôt la boucle si une mutation rejouée par la session principale prouve que ces tests attrapent le défaut. Ce tour se journalise `request-changes` : `senior-review` refuse un `approve` de boucle avec des correctifs, et la clôture est portée par le rapport.
 - Audit de sécurité : la passe sur un autre modèle (passe finale de `senior-review`) part avant le tour 1, pas en fin de boucle. Sur un audit, c'est elle qui trouve les défauts de fond ; lancée en dernier, elle rouvre une boucle que des tours sur un seul modèle croyaient close.
 - Le brief des relecteurs leur interdit de modifier les sources ; après chaque tour, comparer `git diff --stat` à l'état laissé.
@@ -150,6 +151,8 @@ Puis distinguer en une ligne chacun :
 - **le décor** : ce que le parcours a réellement déroulé, ce qui était fabriqué (état de départ en base, réponse d'API simulée) et ce qui reste non exercé, avec la raison.
 
 Chaque preuve porte un statut parmi `vérifié` / `échoué` / `non fait` / `non applicable`, suivi de la commande ou de la raison ; « non fait » est une réponse valide, jamais un blanc.
+
+Recopier les « Décisions non spécifiées » et « À savoir » des rapports de `senior-review`, tous tours confondus, celles encore vraies du code.
 
 « Testé » sans ces trois lignes est une affirmation non prouvée. Une tâche de fond s'annonce au passé, après l'appel.
 
@@ -184,7 +187,7 @@ Un item `non applicable` (§ 4) se coche avec sa raison.
 - [ ] Scénario d'écran dans le harnais e2e du projet, captures aux trois tailles lues une fois
 - [ ] Gate du dépôt relancée par la session principale, nombre de tests exercés lu ; application relancée sur le code à jour
 - [ ] Boucle de revue : dernier tour sans correctif de bloquant ni d'important, ses nits en un lot (ou delta de tests seuls prouvé par mutation)
-- [ ] Rapport : ligne Verdict (tours, modèle, parcours réel, coût), code juste, effet visible, décor et non-exercé
+- [ ] Rapport : ligne Verdict (tours, modèle, parcours réel, coût), code juste, effet visible, décor et non-exercé, décisions non spécifiées et « À savoir » de la revue
 - [ ] Verdict, commit, push et draft tirés de la sortie de `verdict.py`, faits mesurés
 - [ ] Article `relu` lancé après le dernier push (proposé sans push), si disponible et ticket non trivial
 - [ ] Rétrospective proposée, rien écrit sans son accord
