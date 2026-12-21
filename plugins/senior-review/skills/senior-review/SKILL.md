@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.36.4** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.37.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -55,7 +55,7 @@ Déterminer la cible et le tier. **Cible vide** (working tree propre sans `--bas
 
 Lire `reference/context-pack.md` maintenant et le suivre : il construit le **context pack**, écrit une fois dans un fichier dont chaque prompt relecteur donne le chemin en tête. Ses neuf entrées :
 
-1. le changeset (fichiers neufs en entier), 2. le ticket et ses critères d'acceptation, 3. un digest des conventions applicables, 4. le contexte cross-fichiers, chaque fait avec son receipt, 5. l'historique git des lignes touchées, 6. stack, architecture et **mode spécialiste**, 7. les learnings du repo, 8. les lessons confirmées et les misses cross-projet, 9. le ledger d'arbitrages de la branche.
+1. le changeset (fichiers neufs en entier), 2. le ticket et ses critères d'acceptation, 3. un digest des conventions applicables, 4. le contexte cross-fichiers, chaque fait avec son receipt, et les sites à borner (`scripts/guard_sites.py`), 5. l'historique git des lignes touchées, 6. stack, architecture et **mode spécialiste**, 7. les learnings du repo, 8. les lessons confirmées et les misses cross-projet, 9. le ledger d'arbitrages de la branche.
 
 Deux règles tiennent même sans le fichier : seul un miss `[bruit]` va dans « ce qu'on NE flague PAS », aucun miss dans une piste ; du ledger, les relecteurs ne reçoivent que `tranché` et `prouvé` aplatis, jamais les findings ni les verdicts des tours précédents.
 
@@ -175,7 +175,7 @@ La qualité se juge au rapport signal/bruit, pas au rappel : findings prouvés e
 - Ce que lint/format/typecheck/CI attrape déjà (indentation, imports, style mécanique).
 - Le code **non modifié** (pre-existing), même mauvais — ce n'est pas ce changement.
 - Fichiers générés, lock files, `vendor/`, assets minifiés.
-- Defense-in-depth quand la défense primaire est adéquate.
+- Defense-in-depth quand la défense primaire est adéquate. Une règle d'usage écrite en commentaire n'est pas une défense primaire.
 - La duplication de code identique *par hasard* quand les deux sites évolueront pour des raisons différentes — fusionner couplerait à tort (DRY porte sur le savoir, pas le texte).
 - Une fonction longue mais linéaire et claire — ne suggérer un découpage que s'il simplifie l'appelant (fonction profonde > fonction courte ; le sur-découpage en helpers à enchaîner est le défaut inverse).
 - Code de test qui viole intentionnellement des règles de prod.

@@ -4,6 +4,8 @@ Chaque agent **raisonne avant de noter** et rend, par finding : `{ severity: blo
 
 Après les findings, une section **« Hors findings »**, dans toutes les dimensions et à tous les tours : ce que l'utilisateur doit savoir sans que ce soit un défaut prouvé. Fait vérifié (`file:line`) ou décision que le ticket ne précise pas, une ligne chacun, les plus utiles d'abord, sinon « rien ».
 
+Relecteur correctness ou design, quand le pack porte des **« Sites à borner »** : une section du même nom, une ligne par site, `file:line borné|à borner|hors sujet` et sa raison en quelques mots. Un site `à borner` devient aussi un finding, avec son receipt ; les autres verdicts restent dans cette section et l'orchestrateur ne les reporte pas au rapport.
+
 ## Rubrique des dimensions (ancres — ce qu'un senior regarde, par priorité)
 
 Bloquant-potentiel d'abord :
