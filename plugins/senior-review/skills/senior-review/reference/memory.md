@@ -4,7 +4,9 @@
 
 ## Étape 0 : sort du tour précédent
 
-Si `last` rend `pending_outcome: K` avec K > 0, poser une seule `AskUserQuestion` : « Des K findings confirmés du tour précédent, combien corrigés, rejetés, routés hors périmètre ? », puis enregistrer la réponse par `python3 <skill>/scripts/log_run.py outcome --fixed N --rejected N [--deferred N] [--round K]`. L'orchestrateur ne manipule que ces comptes, jamais les findings eux-mêmes : l'aveuglement des relecteurs tient. Pas de `pending_outcome`, ou l'utilisateur ne sait pas : ne rien poser, les compteurs restent `null`. En `--loop`, les trois compteurs sont connus en fin de run et passent directement à `log` (Étape 7).
+Si `last` rend `pending_outcome: K` avec K > 0 et que la cible est une PR ou une MR, lire d'abord le fil. Ne compter que les points auxquels l'auteur a répondu par écrit, un par un : « corrigé » (avec un commit poussé après la revue), « refusé » ou « renvoyé au ticket N ». Un commit sans réponse ne compte pas : juger soi-même qu'un correctif répond à un constat, c'est du jugement du modèle. Rien de cette lecture n'entre dans le context pack ni dans le ledger. Les K points ont tous une réponse : enregistrer sans question, en ajoutant les compteurs déjà enregistrés (`outcome` remplace, il n'ajoute pas).
+
+Pour les R points sans réponse, poser une seule `AskUserQuestion` : « Des R findings confirmés du tour précédent restés sans réponse, combien corrigés, rejetés, routés hors périmètre ? », puis enregistrer en une fois le total, fil, utilisateur et compteurs déjà enregistrés additionnés (`outcome` remplace, il n'ajoute pas), par `python3 <skill>/scripts/log_run.py outcome --fixed N --rejected N [--deferred N] [--round K]`. L'orchestrateur ne transmet que ces comptes, jamais les findings eux-mêmes : l'aveuglement des relecteurs tient. Pas de `pending_outcome` : ne rien poser. L'utilisateur ne sait pas : enregistrer quand même les points du fil ; il n'y en a aucun, les compteurs restent `null`. En `--loop`, les trois compteurs sont connus en fin de run et passent directement à `log` (Étape 7).
 
 ## Étape 7 — Learnings (ledger de branche + mémoire par repo + lessons cross-projet)
 

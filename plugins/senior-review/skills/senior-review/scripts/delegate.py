@@ -26,6 +26,7 @@ marked: it may be a summary).
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,8 @@ MARKER = "SENIOR_REVIEW_DELEGATED"
 PARENT = "SENIOR_REVIEW_PARENT_SESSION"
 NO_USER = ("Tu tournes sans utilisateur, lancé par une autre session. Le sort du tour précédent "
            "(`pending_outcome`) est traité par elle : ne le demande pas. Mode spécialiste : "
-           "assume celui détecté et dis-le. Une autre question que tu poserais à l'utilisateur "
+           "assume celui détecté et dis-le. Ne poste rien sur la PR, même si le contexte le demande : "
+           "elle le fera. Une autre question que tu poserais à l'utilisateur "
            "(AskUserQuestion compris) va à la fin du rapport, sous un titre « Questions », et tu "
            "t'arrêtes là. Écris le rapport complet, questions comprises, dans {report}.")
 VALUED = ("--args", "--message")
@@ -104,14 +106,16 @@ def converse(args, report):
     if os.path.exists(report):
         os.remove(report)
     if args.command == "run":
-        prompt = f"/senior-review {args.args}".strip()
+        # Posting needs the user's yes, and the fresh session has no user.
+        asked = re.sub(r"(^|\s)--comment(?=\s|$)", "", args.args)
+        prompt = f"/senior-review {asked}".strip()
         if args.brief:
             with open(args.brief, encoding="utf-8") as fh:
                 prompt += "\n\nContexte transmis par la session qui délègue :\n" + fh.read().strip()
         claude = ["claude", "-p", prompt + "\n\n" + NO_USER.format(report=report),
                   "--model", args.model]
     else:
-        claude = ["claude", "-p", f"{args.message}\n\n(Rapport complet à réécrire dans {report}.)",
+        claude = ["claude", "-p", f"{args.message}\n\n(Rapport complet à réécrire dans {report}. Ne poste rien sur la PR.)",
                   "--resume", args.session]
     claude += ["--permission-mode", "auto", "--output-format", "json"]
     environ = {**os.environ, MARKER: "1"}

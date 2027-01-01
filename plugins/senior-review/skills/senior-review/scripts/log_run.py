@@ -20,8 +20,8 @@ Subcommands:
            stays one review
     check  list journal lines that do not match the schema
 
-The outcome counts come from the user or from the loop, never from the model's
-own judgement. Left out, they are stored as null (unknown), never as 0.
+The outcome counts come from the user, from the loop or from the author's written
+reply on the PR, never from the model's own judgement. Left out, they are stored as null (unknown), never as 0.
 
 Rules for `log`:
     raised = confirmed + dropped_gate + refuted_panel, checked here. The refute

@@ -44,6 +44,16 @@ class DelegateTest(unittest.TestCase):
             status = delegate.main([*argv, "--repo", self.tmp.name, "--out", self.out])
         return status, run, out.getvalue(), err.getvalue()
 
+    def test_the_fresh_session_is_never_asked_to_post(self):
+        for typed, passed in (("--pr 12 --comment", "--pr 12"), ("--comment --pr 12", "--pr 12"),
+                              ("--pr 12 --comments-file x", "--pr 12 --comments-file x")):
+            _, run, _, _ = self.call("run", "--args", typed)
+            prompt = run.call_args.args[0][2].splitlines()[0]
+            self.assertEqual(prompt.split(), ["/senior-review", *passed.split()])
+            self.assertIn("Ne poste rien", run.call_args.args[0][2])
+        _, run, _, _ = self.call("resume", "--session", "s1", "--message", "oui")
+        self.assertIn("Ne poste rien", run.call_args.args[0][2])
+
     def test_run_starts_a_fresh_session_on_the_same_skill_in_auto_mode(self):
         brief = os.path.join(self.tmp.name, "brief.md")
         with open(brief, "w", encoding="utf-8") as fh:

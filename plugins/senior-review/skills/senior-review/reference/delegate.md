@@ -4,9 +4,11 @@
 
 **Quand** : `session_context` de `last` au-dessus de 80 000. Pas de délégation avec :
 - `--loop` : les correctifs de la boucle s'écrivent dans la session qui porte le travail, et un skill appelant (`ticket`) applique ses propres règles à chaque tour ;
-- `--fix` ou `--comment` : ils demandent une confirmation avant d'agir ;
+- `--fix` : il écrit dans l'arbre de la session qui porte le travail ;
 - `--here`, ou l'utilisateur qui demande la revue « ici » ;
 - une session déjà déléguée (`SENIOR_REVIEW_DELEGATED` posé ; `delegate.py` sort alors en 3).
+
+**Avec `--comment`**, la session déléguée rend son rapport sans rien poster (`delegate.py` lui retire l'option) ; cette session le poste, après la confirmation habituelle.
 
 **Comment** :
 1. Étape 0 faite ici jusqu'à la question du sort comprise (`last`, `pending_outcome`).

@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.39.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.40.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -47,9 +47,9 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 Déterminer la cible et le tier. **Cible vide** (working tree propre sans `--base`/`--pr`/path, ou diff vide) → le dire en une ligne et stop — pas de revue à vide. Lancer `python3 <skill>/scripts/log_run.py last [--base <ref>|--staged]` : `"same_diff": true` → tier **confirmation**, le dire dans le rapport. Compter la taille du diff : **> 400 LOC modifiées → avertir** et **découper** en passes ≤ 300-400 LOC (par fichier/feature), agréger+dédupliquer ensuite. Logger `[scope] <cible>, <N> fichiers, <M> LOC, tier=<...>, relecteurs=<modèle> (choisi|défaut)`.
 
-**Sort du tour précédent** : `last` rend `pending_outcome: K` avec K > 0 → une seule question à l'utilisateur, procédure dans `reference/memory.md`, § Étape 0.
+**Sort du tour précédent** : `last` rend `pending_outcome: K` avec K > 0 → lire la réponse de l'auteur, puis une question au plus : `reference/memory.md`, § Étape 0.
 
-**Délégation** : `session_context` de `last` au-dessus de 80 000, hors `--loop`, `--fix`, `--comment`, `--here` et session déjà déléguée → la revue part dans une session neuve (~70k relus par tour) : `reference/delegate.md`.
+**Délégation** : `session_context` de `last` au-dessus de 80 000, hors `--loop`, `--fix`, `--here` et session déjà déléguée → la revue part dans une session neuve (~70k relus par tour) : `reference/delegate.md`.
 
 ## Étape 1 — Context assembly (NE PAS sauter — c'est le différenciateur)
 
@@ -125,9 +125,9 @@ Logger `[calib] 🔴N 🟡N 🔵N`.
 
 Rapport structuré et concis, qui **commente le code, jamais l'auteur** ; chaque finding porte `file:line`, raison, fix concret, confiance, et sa preuve s'il est critique. Gabarit à suivre : `reference/report.md`.
 
-Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. Le changement améliore la base. »), le silence est une feature. Le seuil de greenlight : le changement **améliore** la base, pas « est parfait ».
+Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. Le changement améliore la base. »). Le seuil de greenlight : le changement **améliore** la base, pas « est parfait ».
 
-**Coût mesuré, pas espéré** : la ligne `coût:` reprend celle qu'imprime `log_run.py log` (Étape 7, lancé avant d'afficher le rapport), base de comparaison de toute optimisation du skill.
+**Coût mesuré, pas espéré** : la ligne `coût:` reprend celle qu'imprime `log_run.py log` (Étape 7, lancé avant d'afficher le rapport).
 
 Verdict `approve` ET un skill `branch-wrap-up` disponible ET la cible est du travail local non clôturé (working tree/branche, pas une PR déjà ouverte) → suggérer en une ligne `branch-wrap-up --no-review` pour la clôture (commit/push/MR-PR), la review étant faite.
 
@@ -135,7 +135,7 @@ Verdict `approve` ET un skill `branch-wrap-up` disponible ET la cible est du tra
 
 Grounding live et vérif visuelle (script Playwright) : `reference/gate.md`.
 
-**`--comment`** : après confirmation, poster via `gh pr comment`/`gh pr review` (GitHub) ou `glab mr note` (GitLab), inline avec liens `file#Lx-Ly` (SHA complet pour GitHub). **`--fix`** : appliquer SEULEMENT les fixes high-confidence, dans le working tree, après confirmation — jamais de commit/push auto.
+**`--comment`** : après confirmation, poster via `gh pr comment`/`gh pr review` (GitHub) ou `glab mr note` (GitLab), inline avec liens `file#Lx-Ly` (SHA complet pour GitHub). Première ligne : `<!-- senior-review:<PR>:<SHA complet> -->` ; le hook `scripts/journal_gate.sh` la refuse avant la ligne de journal (Étape 7). **`--fix`** : appliquer SEULEMENT les fixes high-confidence, dans le working tree, après confirmation — jamais de commit/push auto.
 
 ## Étape 6.5 — Boucle (mode `--loop` uniquement)
 
@@ -143,7 +143,7 @@ Contrat : arrêt au premier tour sans bloquant ni important (nits en un lot) ; t
 
 ## Étape 7 — Learnings (ledger de branche + mémoire par repo + lessons cross-projet)
 
-- **Ligne de run** : une par revue, TOUJOURS, quel que soit le projet, la branche ou le verdict, **écrite par le script et jamais à la main** : `python3 <skill>/scripts/log_run.py log --tier … --verdict … --model … --loc N --raised N --confirmed N --dropped-gate N --agents N` (valeurs admises et options : `log_run.py log --help`). Tokens et `agent_models` des relecteurs se lisent dans le transcript, depuis le `last` ou `log` précédent. Ce sont des comptes, jamais des estimations : `--tokens` ne sert que si le transcript ne donne aucun total et s'omet plutôt que s'estimer, `--fixed`/`--rejected`/`--deferred` viennent de l'utilisateur ou de la boucle, jamais du jugement du modèle. **Exit ≠ 0 = ligne refusée** : suivre son message, jamais contourner par un `echo >>`. Lancé avant d'afficher le rapport, il imprime sa ligne `coût:` ; invariants et champs dérivés : `log_run.py --help`. Un `OVER CAP` imprimé se signale dans le rapport. Le journal n'est **jamais chargé** en revue, il sert à `learn`.
+- **Ligne de run** : une par revue, TOUJOURS, quel que soit le projet, la branche ou le verdict, **écrite par le script et jamais à la main** : `python3 <skill>/scripts/log_run.py log --tier … --verdict … --model … --loc N --raised N --confirmed N --dropped-gate N --agents N` (valeurs admises et options : `log_run.py log --help`). Tokens et `agent_models` des relecteurs se lisent dans le transcript, depuis le `last` ou `log` précédent. Ce sont des comptes, jamais des estimations : `--tokens` ne sert que si le transcript ne donne aucun total et s'omet plutôt que s'estimer, `--fixed`/`--rejected`/`--deferred` viennent de l'utilisateur, de la boucle ou de la réponse écrite de l'auteur, jamais du jugement du modèle. **Exit ≠ 0 = ligne refusée** : suivre son message, jamais contourner par un `echo >>`. Invariants et champs dérivés : `log_run.py --help`. Un `OVER CAP` imprimé se signale dans le rapport. Le journal n'est **jamais chargé** en revue, il sert à `learn`.
 Learnings repo, lessons, misses et ledger : règles, formats et plafonds dans `reference/memory.md`, à lire dès qu'un FP est confirmé, qu'une leçon ou un miss est à écrire, ou à partir du tour 2.
 
 ## Logs (préfixes, style factuel, pas d'emojis hors rapport final)

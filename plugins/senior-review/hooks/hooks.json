@@ -6,7 +6,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/skills/senior-review/scripts/fanout_cap.py"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/senior-review/scripts/fanout_cap.py\" || exit 0"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/senior-review/scripts/journal_gate.sh\" || exit 0"
           }
         ]
       }
