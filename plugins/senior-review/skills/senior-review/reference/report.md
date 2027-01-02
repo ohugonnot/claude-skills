@@ -32,4 +32,6 @@ Rapport structuré, concis, **commente le code jamais l'auteur**, chaque finding
 ## Verdict
 <approve | request-changes | needs-discussion> — <1 phrase>
 Métriques: lint <…> · typecheck <…> · tests <…/…> · SAST <…> · coût: <ligne `cost:` imprimée par `log_run.py log`>
+<ligne `lisible: …` imprimée par `log_run.py log`, telle quelle ; chaque `BLOQUE` restant est aussi un 🔴 ci-dessus, avec son fichier et sa ligne>
+<chaque ligne `RESTE` (ancien code retouché, encore au-dessus d'un seuil : jamais un 🔴) ; chaque ligne `DEROGE` avec sa raison, et la ligne `ATTENTION` s'il y en a une ; rien si aucune>
 ```

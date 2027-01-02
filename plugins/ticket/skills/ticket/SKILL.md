@@ -15,7 +15,7 @@ argument-hint: "<numéro ou lien du ticket | !MR | description> [--trivial]"
 
 # Ticket : de la description à la MR prouvée
 
-**skill_version : 1.7.0** (historique : `CHANGELOG.md`).
+**skill_version : 1.9.0** (historique : `CHANGELOG.md`).
 
 Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge puis vert, une capture lue, un tour de revue qui ne corrige plus ni bloquant ni important. Jamais quand « ça a l'air de marcher ». Ce skill est léger exprès : il enchaîne des outils qui existent (`/issue-mr`, `/senior-review --loop`, `/branch-wrap-up`, `/relu`, chacun si disponible) et ne fait lui-même que l'orchestration et les vérifications.
 
@@ -24,6 +24,7 @@ Un ticket est fini quand sa preuve se vérifie **du dehors** : un test vu rouge 
 - `pas prêt` : rien n'est commité ni proposé au commit. Jamais de merge, jamais de push chaîné au commit, jamais une MR remise en draft sans le demander.
 - La gate du § 3.8 se relance après le dernier correctif, boucle de revue comprise : celle de `senior-review` n'en tient pas lieu.
 - Le rapport final recopie les « Décisions non spécifiées » et « À savoir » de la revue (§ 4) : l'utilisateur ne lit que lui.
+- Lisible : c'est `readable.py check` de `senior-review` qui dit si le diff se lit, pas une relecture (§ 3.8). Un `BLOQUE` se corrige par la conception ou se déroge avec sa raison ; le rapport recopie chaque dérogation.
 
 Le ticket : $ARGUMENTS
 
@@ -51,10 +52,10 @@ Rien de précisé : plan sur le modèle le plus capable disponible, exécution s
 ## 2. Trivial ou pas
 
 **Trivial** = correctif localisé, sans changement de contrat ni de disposition d'écran (libellé, garde d'une ligne, typo de config). Alors :
-- pas d'agent `Plan`, pas d'exécutant : la session principale corrige elle-même ;
+- pas d'agent `Plan`, pas d'exécutant : la session principale corrige elle-même, avec les critères « Readable from the first draft » de `../../agents/tdd-executor.md` ;
 - test rouge seulement si c'est un bug reproductible ;
 - pas d'e2e, sauf si un défaut que seul le navigateur voit est en jeu (champ affiché, unité, devise, rendu) : le nommer, sinon le dire superflu ;
-- du § 3.8 sont dus le diff relu et la gate relancée, plus la mutation inverse pour un bug reproductible ; le live passe toujours `non applicable`, raison écrite ;
+- du § 3.8 sont dus le diff relu, `readable.py check` et la gate relancée, plus la mutation inverse pour un bug reproductible ; le live passe toujours `non applicable`, raison écrite ;
 - une revue rapide (`/senior-review --quick`), qui tient lieu du § 3.9 : un bloquant ou un important s'y corrige, la gate se relance, puis une seconde revue rapide relit le correctif ; si elle en trouve encore un, le corriger, relancer la gate et remonter à l'utilisateur, qui choisit une revue rapide de plus sur ce correctif (sans bloquant ni important, et rien n'est modifié après elle, la boucle est close ; sinon même issue : corriger, relancer la gate, remonter) ou le déroulé complet ; puis § 4 et § 5.
 
 Tout le reste suit le déroulé complet. Dans le doute, annoncer le choix en une ligne et continuer.
@@ -109,6 +110,7 @@ Ce paragraphe fixe le scénario et son niveau ; l'exécutant (§ 3.7) écrit le 
 Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé), `model: sonnet` ou le modèle demandé. Il porte l'ordre TDD, les doubles fidèles, les tests de délai, la mutation, les interdits et le format du rapport. Absent des types : `general-purpose` avec `../../agents/tdd-executor.md` (relatif à ce fichier, à la racine du plugin) en tête du brief. Le brief n'hérite de rien, il contient seulement :
 - le chemin du plan, le scénario de 3.6, les fichiers autorisés, les commandes de test et de gate du dépôt ;
 - quand le scénario touche un écran : le chemin absolu de `reference/captures.md`, à lire avant le premier test, et celui du `storage-state` du § 3.3 ;
+- le chemin absolu de `readable.py` (§ 3.8) : l'exécutant porte les critères de lisibilité, les applique dès la première écriture et lance le script avant de rendre ;
 - pas d'interface ni de paramètre ajouté pour les seuls tests ;
 - les pistes données sont des amorces, le rendement attendu est dans ce qui n'est pas listé.
 
@@ -117,6 +119,7 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 ### 3.8 Vérifier soi-même, jamais sur parole
 - `git diff --stat`, puis lecture ciblée du diff. Supprimer les sondes jetables restées dans l'arbre, puis `git diff <base> | grep -nE '^\+.*(fmt\.Print|log\.Print.*DEBUG|console\.log|t\.Skip|nolint)'` : chaque occurrence se justifie ou sort.
 - Un `replace_all` sur un texte répété (commentaire, libellé) se borne au contexte voulu : relire le diff de chaque occurrence touchée, une phrase identique ailleurs n'a pas forcément la même vérité.
+- **Lisible** : `python3 <dossier du skill senior-review>/scripts/readable.py check` (avec `--base <ref>` si le ticket a déjà des commits), une à deux secondes, relancé après chaque correctif. Sa dernière ligne fait foi. Un `BLOQUE` se corrige en changeant la conception : dire l'appel en une phrase, puis changer le code jusqu'à ce qu'il la dise ; recouper la ligne ne corrige rien. Si un humain lit ce code sans effort, déroger : `readable.py waive <id> --reason "…"`, la dérogation tombe dès que ce code change. `rien à mesurer` ou `non mesuré` ne valent pas `ok` : donner la cible, ou juger à la lecture un langage que le script ne lit pas. Les `SIGNALE` se regardent, sans obligation ; `RESTE` dit qu'une fonction retouchée dépasse encore un seuil ; ticket de simplification : ajouter `--bilan` ; les tests ne bloquent jamais, et un test existant ne se réécrit pas pour ça. Un linter du projet qui fixe ces seuils gagne (`readable.py limits`). Détail dans `reference/readable.md` du skill `senior-review`. Script absent : relire le diff avec les critères de `../../agents/tdd-executor.md` et déclarer `"readability": "non fait"` au § 4.
 - Relancer **soi-même** la gate du dépôt une fois, en fin de lot : build, lint, tests des paquets touchés, suite large, en lisant le nombre de tests exercés (jamais de `head`). Des tests anciens peuvent encoder le bug : les inverser sur le nouveau contrat, jamais les neutraliser.
 - **Mutation inverse** : rejouer celle de l'exécutant, elle rougit sur une assertion, pas à la compilation. Fichier copié hors du dépôt, restauré par `cp` et vérifié par `diff -q`, jamais `git checkout -- <fichier>` sur un fichier non commité.
 - **Live** : relancer l'application sur le code à jour (un serveur qui garde l'ancien binaire valide du vieux code), aligner le schéma de la base de travail, dérouler le chemin préparé au § 3.3, lire réponse et logs.
@@ -124,7 +127,7 @@ Un `Agent` `subagent_type: tdd-executor` (`ticket:tdd-executor` plugin installé
 - Un défaut trouvé sur un écran : auditer son écran jumeau (même flux, autre variante) avec ce défaut comme piste.
 - Si le plugin `frontend-design` est installé, l'utiliser pour juger le rendu quand le ticket change un écran.
 
-**Fini quand** : gate verte relancée par la session principale, mutation inverse rouge, e2e verts, captures lues.
+**Fini quand** : `lisible: ok` (`non fait` si le script est absent), gate verte relancée par la session principale, mutation inverse rouge, e2e verts, captures lues.
 
 ### 3.9 Boucle de revue
 - `/senior-review --loop`, relecteurs sur le modèle fixé au § 1 (le dire dans les arguments) pour les tours 1 et 2 ; dès le tour 3, un seul relecteur Opus, imposé par le hook de `senior-review`. Cible = le working tree non commité. Son contrat d'arrêt (fichier `loop.md` du skill `senior-review`) fait foi ; l'essentiel : arrêt au premier tour qui ne corrige ni bloquant ni important, ses nits corrigés en un lot vérifié par la gate et une relecture directe ; pas de tour suivant avec un important ouvert, c'est-à-dire ni corrigé, ni tranché par l'utilisateur, ni routé ; un bloquant qui survit à deux tours, ou deux tours qui se renvoient le même arbitrage, remonte à l'utilisateur ; au 5e tour de la branche dans la session, boucle ou pas, s'arrêter et remonter l'état, les agents lancés et ce qui ne converge pas. Sans `senior-review` : appliquer cet essentiel, avec un relecteur frais en lecture seule par tour (agent `Explore` ou équivalent), qui rend aussi ces deux listes (§ 4) ; un relecteur muet s'y relance une fois, neuf, et un tour encore muet arrête la boucle sans la clore : son delta n'a pas été relu, le verdict est `pas prêt` et l'utilisateur décide de la suite.
@@ -152,7 +155,7 @@ Puis distinguer en une ligne chacun :
 
 Chaque preuve porte un statut parmi `vérifié` / `échoué` / `non fait` / `non applicable`, suivi de la commande ou de la raison ; « non fait » est une réponse valide, jamais un blanc.
 
-Recopier les « Décisions non spécifiées » et « À savoir » des rapports de `senior-review`, tous tours confondus, celles encore vraies du code.
+Recopier les « Décisions non spécifiées » et « À savoir » des rapports de `senior-review`, tous tours confondus, celles encore vraies du code. Recopier aussi la ligne `lisible:` du dernier `readable.py check` chaque ligne `RESTE`, la ligne `BILAN` d'un ticket de simplification, et chaque ligne `DEROGE` avec sa raison : une dérogation que l'utilisateur ne voit pas n'en est pas une.
 
 « Testé » sans ces trois lignes est une affirmation non prouvée. Une tâche de fond s'annonce au passé, après l'appel.
 
@@ -185,6 +188,7 @@ Un item `non applicable` (§ 4) se coche avec sa raison.
 - [ ] Maquette validée avant le code quand un écran naît ou change de forme
 - [ ] Test vu rouge avant le code, vert après, mutation inverse rouge sur une assertion, fichier restauré par `cp`
 - [ ] Scénario d'écran dans le harnais e2e du projet, captures aux trois tailles lues une fois
+- [ ] `readable.py check` relancé après le dernier correctif : `lisible: ok`, chaque dérogation recopiée au rapport avec sa raison
 - [ ] Gate du dépôt relancée par la session principale, nombre de tests exercés lu ; application relancée sur le code à jour
 - [ ] Boucle de revue : dernier tour sans correctif de bloquant ni d'important, ses nits en un lot (ou delta de tests seuls prouvé par mutation)
 - [ ] Rapport : ligne Verdict (tours, modèle, parcours réel, coût), code juste, effet visible, décor et non-exercé, décisions non spécifiées et « À savoir » de la revue

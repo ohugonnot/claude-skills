@@ -7,7 +7,7 @@ argument-hint: "[learn | path | --pr N | --base ref | --staged] [--quick|--deep]
 
 # Senior Review
 
-**skill_version : 1.40.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
+**skill_version : 1.42.0** (historique : `CHANGELOG.md` ; sources : `reference/references.md`).
 
 ## Pipeline en bref
 
@@ -51,7 +51,7 @@ Déterminer la cible et le tier. **Cible vide** (working tree propre sans `--bas
 
 **Délégation** : `session_context` de `last` au-dessus de 80 000, hors `--loop`, `--fix`, `--here` et session déjà déléguée → la revue part dans une session neuve (~70k relus par tour) : `reference/delegate.md`.
 
-## Étape 1 — Context assembly (NE PAS sauter — c'est le différenciateur)
+## Étape 1 — Context assembly (NE PAS sauter)
 
 Lire `reference/context-pack.md` maintenant et le suivre : il construit le **context pack**, écrit une fois dans un fichier dont chaque prompt relecteur donne le chemin en tête. Ses neuf entrées :
 
@@ -64,8 +64,8 @@ Logger `[context] ticket=<#id|absent>, N conventions, M call-sites tracés, stac
 ## Étape 2 — Gate objectif (signal externe avant tout jugement LLM)
 
 Lancer les outils dispos sur le périmètre (paralléliser) :
-- **lint** (golangci-lint/eslint/ruff…), **typecheck**, **tests** du périmètre, **SAST** (gosec/semgrep/bandit).
-Passer leurs sorties **résumées** (échecs, comptes, lignes clés) au context pack : les reviewers **ne re-flaguent pas** ce qu'un outil attrape et **s'appuient** dessus comme findings ancrés. Si un outil manque → `--no-tools`/skip gracieux, le noter (la robustesse de la revue baisse, le dire).
+- **lint** (golangci-lint/eslint/ruff…), **typecheck**, **tests** du périmètre, **SAST** (gosec/semgrep/bandit), **lisible** (`scripts/readable.py check [--base <ref>|--staged]` ; un `BLOQUE` sans dérogation = 🔴, jamais `approve` : `reference/readable.md`).
+Passer leurs sorties **résumées** (échecs, comptes, lignes clés) au context pack : les reviewers **ne re-flaguent pas** ce qu'un outil attrape et **s'appuient** dessus comme findings ancrés. Outil absent → `--no-tools`/skip gracieux, le dire au rapport.
 
 **Gate détendue** : config de lint, test ou CI touchée (`.golangci.yml`, `.eslintrc*`, seuil, job désactivé) ou `grep -nE '^\+.*(nolint|eslint-disable|t\.Skip)'` non vide sur le diff → 🔴 bloquant tant que la MR ne le justifie pas explicitement.
 
@@ -102,7 +102,7 @@ Logger `[review:<dim>] N findings (x bloquants, y importants)`.
 
 ## Étape 4 — Gate de vérification ("receipts")
 
-**Aucun finding critical/major n'est remonté sans preuve.** Pour chacun, l'**orchestrateur exécute lui-même** le `verification_plan` (grep/exec/Read direct) — pas d'agent de vérification dédié, sauf besoin d'isolation (ex. mutation destructive sur un fichier suivi) :
+**Aucun finding critical/major n'est remonté sans preuve.** Pour chacun, l'**orchestrateur exécute lui-même** le `verification_plan` (grep/exec/Read direct) — pas d'agent de vérification dédié, sauf besoin d'isolation (ex. mutation d'un fichier suivi) :
 - **grep/ast-grep** : confirmer que le pattern existe vraiment et sur une ligne modifiée.
 - **exécution sandbox** : reproduire (snippet, requête, test qui échoue sur le code actuel — fail-to-pass, TDD-Bench). Pour un bug allégué → écrire le test rouge ; s'il ne rougit pas, le finding est suspect → drop ou rétrograder.
 - **sécurité** : confirmer que la source est réellement attaquant-contrôlée ET atteint le sink (traçage flux). Sinon → drop.
@@ -113,10 +113,10 @@ Logger `[review:<dim>] N findings (x bloquants, y importants)`.
 
 Findings non prouvés → **drop silencieux**, sauf fait exact (« À savoir ») (ou rétrogradés en `low confidence — à vérifier`). **Exception au drop** : un désaccord inter-couches (count↔display, granularité de jointure) dont le receipt exige de fabriquer un jeu de données multi-entités, voir `reference/receipts.md`. Logger `[verify] k/n findings confirmés, j droppés (faux positifs)`.
 
-## Étape 5 — Synthèse calibrée (dédup + calibration)
+## Étape 5 — Synthèse calibrée
 
 1. **Dédup** cross-dimensions (même `file:line` / même cause).
-2. **Bloquant incertain** : un bloquant que la gate n'a ni prouvé ni écarté est **présenté à l'utilisateur** avec ce qui manque pour trancher, jamais tranché seul : seule exception au drop de l'Étape 4, il paraît en 🔴 marqué « non prouvé », mais compte dans `--dropped-gate`, puisque la gate ne l'a pas prouvé. Pas de panel de réfutation (retiré en 1.35.0, la gate fait ce tri). Un réfuteur ponctuel prescrit par une leçon reste permis (`blind-reviewer`, dans le plafond ; ce qu'il écarte va dans `--refuted-panel`).
+2. **Bloquant incertain** : un bloquant que la gate n'a ni prouvé ni écarté est **présenté à l'utilisateur** avec ce qui manque pour trancher, jamais tranché seul : seule exception au drop de l'Étape 4, il paraît en 🔴 marqué « non prouvé », mais compte dans `--dropped-gate`, puisque la gate ne l'a pas prouvé. Pas de panel de réfutation. Un réfuteur ponctuel prescrit par une leçon reste permis (`blind-reviewer`, dans le plafond ; ce qu'il écarte va dans `--refuted-panel`).
 3. **Calibration** : confiance finale par finding ; sous le seuil → `low confidence`. **Tiers de sévérité** : 🔴 bloquant (vrai merge-blocker) / 🟡 important / 🔵 nit·suggestion / 👍 praise (1-2 max). Mapping déterministe quand possible (MUST→bloquant, SHOULD→important, MAY→suggestion). **Cap nits ≤ 5 inline**, le reste en compte résumé.
 
 Logger `[calib] 🔴N 🟡N 🔵N`.
@@ -125,7 +125,7 @@ Logger `[calib] 🔴N 🟡N 🔵N`.
 
 Rapport structuré et concis, qui **commente le code, jamais l'auteur** ; chaque finding porte `file:line`, raison, fix concret, confiance, et sa preuve s'il est critique. Gabarit à suivre : `reference/report.md`.
 
-Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. Le changement améliore la base. »). Le seuil de greenlight : le changement **améliore** la base, pas « est parfait ».
+Si rien de matériel : **le dire** (« Aucun bloquant. N suggestions mineures. »). Le seuil de greenlight : le changement **améliore** la base, pas « est parfait ».
 
 **Coût mesuré, pas espéré** : la ligne `coût:` reprend celle qu'imprime `log_run.py log` (Étape 7, lancé avant d'afficher le rapport).
 
@@ -143,7 +143,7 @@ Contrat : arrêt au premier tour sans bloquant ni important (nits en un lot) ; t
 
 ## Étape 7 — Learnings (ledger de branche + mémoire par repo + lessons cross-projet)
 
-- **Ligne de run** : une par revue, TOUJOURS, quel que soit le projet, la branche ou le verdict, **écrite par le script et jamais à la main** : `python3 <skill>/scripts/log_run.py log --tier … --verdict … --model … --loc N --raised N --confirmed N --dropped-gate N --agents N` (valeurs admises et options : `log_run.py log --help`). Tokens et `agent_models` des relecteurs se lisent dans le transcript, depuis le `last` ou `log` précédent. Ce sont des comptes, jamais des estimations : `--tokens` ne sert que si le transcript ne donne aucun total et s'omet plutôt que s'estimer, `--fixed`/`--rejected`/`--deferred` viennent de l'utilisateur, de la boucle ou de la réponse écrite de l'auteur, jamais du jugement du modèle. **Exit ≠ 0 = ligne refusée** : suivre son message, jamais contourner par un `echo >>`. Invariants et champs dérivés : `log_run.py --help`. Un `OVER CAP` imprimé se signale dans le rapport. Le journal n'est **jamais chargé** en revue, il sert à `learn`.
+- **Ligne de run** : une par revue, TOUJOURS, quel que soit le projet, la branche ou le verdict, **écrite par le script et jamais à la main** : `python3 <skill>/scripts/log_run.py log [--base <ref>|--staged] --tier … --verdict … --model … --loc N --raised N --confirmed N --dropped-gate N --agents N` (valeurs admises et options : `log_run.py log --help`). Tokens et `agent_models` des relecteurs se lisent dans le transcript, depuis le `last` ou `log` précédent. Ce sont des comptes, jamais des estimations : `--tokens` ne sert que si le transcript ne donne aucun total et s'omet plutôt que s'estimer, `--fixed`/`--rejected`/`--deferred` viennent de l'utilisateur, de la boucle ou de la réponse écrite de l'auteur, jamais du jugement du modèle. **Exit ≠ 0 = ligne refusée** : suivre son message, jamais contourner par un `echo >>`. Invariants et champs dérivés : `log_run.py --help`. Un `OVER CAP` imprimé se signale dans le rapport. Le journal n'est **jamais chargé** en revue, il sert à `learn`.
 Learnings repo, lessons, misses et ledger : règles, formats et plafonds dans `reference/memory.md`, à lire dès qu'un FP est confirmé, qu'une leçon ou un miss est à écrire, ou à partir du tour 2.
 
 ## Logs (préfixes, style factuel, pas d'emojis hors rapport final)

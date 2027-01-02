@@ -17,6 +17,9 @@ Input, JSON (status words are the four of the skill's § 4):
         "settled": 0,          # blockers + importants settled by the user and left as is, or routed
         "uncovered": 0         # dimensions or partial-report rests left uncovered, all rounds
       },
+      "readability": {"script": "/…/readable.py", "repo": "/…/repo", "base": "origin/main"},
+                               # run from here on that target: no count is copied by hand. "base" is
+                               # optional. "non fait" when the script is not installed.
       "launch": {"commit": "conditionnel", "push": true},   # commit: aucun | conditionnel | sans condition
       "stacked": false         # the MR sits on another unmerged MR (its draft stays)
     }
@@ -24,16 +27,22 @@ Input, JSON (status words are the four of the skill's § 4):
 Output, JSON: verdict, reasons, and the actions it allows:
     commit: faire | demander | s'arrêter      push: faire | demander | non
     draft:  sortir | proposer | garder
+and "lisible", the last line of readable.py as printed, when it ran.
 Exit 2 on a malformed input: a missing key, a word outside the lists, a wrong
 type ("false" is not false), a negative count, an empty or duplicated proof, or a
 proof without its command or reason. A doubt never grants.
 """
 import json
+import os
+import subprocess
 import sys
 
 STATUSES = {"vérifié", "échoué", "non fait", "non applicable"}
 GATE_STATUSES = {"vérifié", "échoué", "non fait"}
 COMMIT_GRANTS = {"aucun", "conditionnel", "sans condition"}
+# From this many waivers on, a human looks before anything is delivered.
+MANY_WAIVERS = 3
+NOT_DONE = "non fait"
 
 
 class BadInput(Exception):
@@ -43,7 +52,11 @@ class BadInput(Exception):
 def main():
     try:
         facts = json.load(sys.stdin, object_pairs_hook=refuse_duplicates)
-        output = json.dumps(decide(facts), ensure_ascii=False, indent=2)
+        measured = measure_readability(facts["readability"])
+        decided = decide({**facts, "readability": measured})
+        if measured != NOT_DONE:
+            decided["lisible"] = measured["status"]
+        output = json.dumps(decided, ensure_ascii=False, indent=2)
         output.encode("utf-8")  # a lone surrogate in a name fails here, not mid-print
     except KeyError as error:
         print(f"ERROR missing key {error}", file=sys.stderr)
@@ -53,6 +66,23 @@ def main():
         return 2
     print(output)
     return 0
+
+
+def measure_readability(given):
+    """Run readable.py on the target and return its JSON report."""
+    if given == NOT_DONE:
+        return NOT_DONE
+    if not isinstance(given, dict) or not {"script", "repo"} <= set(given) <= {"script", "repo", "base"}:
+        raise BadInput('readability must be {"script": path, "repo": path, "base": optional ref} or "non fait"')
+    if not os.path.isfile(given["script"]):
+        raise BadInput(f"readability: no script at {given['script']!r}")
+    command = [sys.executable, "-B", given["script"], "check", "--json", "--repo", given["repo"]]
+    command += ["--base", given["base"]] if given.get("base") else []
+    done = subprocess.run(command, capture_output=True, text=True)
+    # A crash of Python also exits 1, with nothing on stdout.
+    if done.returncode not in (0, 1) or not done.stdout:
+        raise BadInput(f"readability: readable.py failed: {done.stderr.strip()[-300:]}")
+    return json.loads(done.stdout)
 
 
 def refuse_duplicates(pairs):
@@ -94,6 +124,7 @@ def deduce_verdict(facts):
     review = facts["review"]
     done, closed = flag(review, "done"), flag(review, "closed")
     open_count, settled, uncovered = (count(review, key) for key in ("open", "settled", "uncovered"))
+    unreadable, readability_reserves = readability_reasons(facts["readability"])
 
     blocking = []
     if gate != "vérifié":
@@ -105,6 +136,7 @@ def deduce_verdict(facts):
         blocking.append(f"{open_count} bloquant(s) ou important(s) ouvert(s)")
     if not closed:
         blocking.append("boucle non close")
+    blocking += unreadable
     if blocking:
         return "pas prêt", blocking
 
@@ -113,9 +145,24 @@ def deduce_verdict(facts):
         reserves.append(f"{uncovered} dimension(s) ou reste(s) non couvert(s)")
     if settled:
         reserves.append(f"{settled} finding(s) tranché(s) ou routé(s)")
+    reserves += readability_reserves
     if reserves:
         return "prêt sous réserve", reserves
     return "prêt", []
+
+
+def readability_reasons(given):
+    """Return (what blocks, what is a reserve) from the report of readable.py."""
+    if given == NOT_DONE:
+        return [], ["lisibilité non mesurée"]
+    unreadable, waived = len(given["blocking"]), len(given["waived"])
+    if given["is_empty"]:
+        return [], ["lisibilité non mesurée : aucun changement sur la cible, donner `base`"]
+    if given["unread"] and not given["read"]:
+        return [], ["lisibilité non mesurée : langage que le script ne lit pas, juger à la lecture"]
+    blocking = [f"{unreadable} point(s) de lisibilité bloquant(s) sans dérogation"] if unreadable else []
+    reserves = [f"{waived} dérogations de lisibilité à faire valider"] if waived >= MANY_WAIVERS else []
+    return blocking, reserves
 
 
 def flag(facts, key):

@@ -52,6 +52,10 @@ Rules for `log`:
     Each line keeps the session id; `last` and `log` count the rounds of the
     branch in this session, loop or not, and announce the round cap from the 5th.
     The printed `cost:` goes as is into the report's cost line.
+    `log` runs readable.py on the same target and prints its lines after
+    `[readable]`: the last one, `lisible: ...`, goes as is into the report, with
+    every DEROGE line. `approve` is refused (exit 2) while a BLOQUE line has no
+    waiver. The counts are kept in the line (`readable`, null when not measured).
     It also prints each memory file size against its cap; OVER CAP goes in the
     report. Exit != 0 means the line is refused: follow the message (recount,
     or wait for a reviewer's total), never append the line by hand.
@@ -555,11 +559,14 @@ def append_run(args):
     if measured["tokens"] is None:
         measured["tokens"] = args.tokens
     row.update(measured)
+    row["readable"] = readable_counts(args)
     problems = validate(row)
     if not problems:
         row["pending"] = pending_findings(row)
     if not problems:
         problems += loop_close_problems(row)
+    if not problems:
+        problems += unreadable_approve_problems(row)
     if problems:
         for problem in problems:
             print(f"[learn] run NOT logged: {problem}", file=sys.stderr)
@@ -575,6 +582,41 @@ def append_run(args):
         print(f"[learn] memories: {sizes}")
     # Logged without them: their late totals belong to the next line.
     return 0, waiting
+
+
+def readable_counts(args):
+    """What readable.py counts on the diff under review, printed for the report.
+    Measured here so the status never rests on a sentence of the model. None when
+    it cannot be measured: a broken check must not cost the journal line."""
+    try:
+        import readable
+        target = argparse.Namespace(repo=args.repo, base=args.base, head=None, staged=args.staged,
+                                    state=args.readable_state or readable.STATE)
+        report = readable.review(target)
+    except readable.Refused as error:
+        # A target that does not exist is a mistake of the caller: nothing was reviewed on it.
+        print(f"lisible: non mesuré ({error})")
+        return {"refused": str(error)}
+    except Exception as error:  # noqa: BLE001 - a bug of the check is reported, not raised
+        print(f"lisible: non mesuré ({error})")
+        return None
+    print(report.render())
+    return {"blocking": len(report.blocking), "waived": len(report.waived),
+            "signals": len(report.signals), "tests": len(report.in_tests),
+            "read": len(report.change.read), "unread": len(report.change.unread)}
+
+
+def unreadable_approve_problems(row):
+    counts = row.get("readable")
+    if not row["verdict"].startswith("approve") or not counts:
+        return []
+    if "refused" in counts:
+        return [f"readability not measured, {counts['refused']}: give --base or --staged as in the review"]
+    if not counts["blocking"]:
+        return []
+    return [f"{counts['blocking']} readability blocker(s) without a waiver (BLOQUE lines above): "
+            "fix the design, or waive each with `readable.py waive <id> --reason ...`, "
+            "or log another verdict"]
 
 
 def refuse_outcome(*problems):
@@ -838,6 +880,7 @@ def main(argv=None):
                      help="model of the dimension reviewers, e.g. sonnet")
     log.add_argument("--transcript", default="auto", help="session transcript path, "
                      "default `auto`; fills orch_*, tokens and agent_models")
+    log.add_argument("--readable-state", help=argparse.SUPPRESS)
     log.add_argument("--nits-batch", action="store_true", help="with --loop: the round "
                      "fixed only nits, in one batch checked by the gate and a direct reading")
     log.add_argument("--allow-pending", action="store_true", help="log even if a reviewer "

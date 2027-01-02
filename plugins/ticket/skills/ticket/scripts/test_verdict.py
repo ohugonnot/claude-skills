@@ -2,11 +2,16 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import verdict
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verdict.py")
+
+
+def readable_report(blocking=0, waived=0, is_empty=False, read=("a.php",), unread=()):
+    return {"read": list(read), "unread": list(unread), "blocking": [{}] * blocking, "waived": [{}] * waived, "is_empty": is_empty, "status": "lisible: ok"}
 
 
 def facts(**changes):
@@ -16,6 +21,7 @@ def facts(**changes):
                    "mutation": ["vérifié", "mutate.py spec.json"],
                    "parcours réel": ["vérifié", "login then export"]},
         "review": {"done": True, "closed": True, "open": 0, "settled": 0, "uncovered": 0},
+        "readability": readable_report(),
         "launch": {"commit": "conditionnel", "push": True},
         "stacked": False,
     }
@@ -98,9 +104,49 @@ class VerdictTest(unittest.TestCase):
             ("settled empty text", facts(review={"settled": ""})),
             ("uncovered null", facts(review={"uncovered": None})),
             ("stacked missing", {k: v for k, v in facts().items() if k != "stacked"}),
+            ("readability missing", {k: v for k, v in facts().items() if k != "readability"}),
         ]:
             with self.subTest(name), self.assertRaises((verdict.BadInput, KeyError)):
                 verdict.decide(given)
+
+    def test_readability_comes_from_the_script_counts(self):
+        for name, given, verdict_word, reasons in [
+            ("a blocker without waiver", readable_report(blocking=2), "pas prêt",
+             ["2 point(s) de lisibilité bloquant(s) sans dérogation"]),
+            ("two waivers are only reported", readable_report(waived=2), "prêt", []),
+            ("three waivers need a human", readable_report(waived=3), "prêt sous réserve",
+             ["3 dérogations de lisibilité à faire valider"]),
+            ("only a language it does not read", readable_report(read=(), unread=("a.java",)), "prêt sous réserve",
+             ["lisibilité non mesurée : langage que le script ne lit pas, juger à la lecture"]),
+            ("nothing on the target", readable_report(is_empty=True), "prêt sous réserve",
+             ["lisibilité non mesurée : aucun changement sur la cible, donner `base`"]),
+            ("script not installed", "non fait", "prêt sous réserve", ["lisibilité non mesurée"]),
+        ]:
+            with self.subTest(name):
+                got = verdict.decide({**facts(), "readability": given})
+                self.assertEqual((got["verdict"], got["reasons"]), (verdict_word, reasons))
+
+    def test_the_script_is_run_from_here(self):
+        """The counts come from a run on the target, never from what the caller says it saw."""
+        with tempfile.TemporaryDirectory() as folder:
+            script = os.path.join(folder, "readable.py")
+            with open(script, "w", encoding="utf-8") as target:
+                target.write("import json, sys\nassert sys.argv[1:] == ['check', '--json', '--repo', '/repo', '--base', 'main']\n"
+                             "print(json.dumps({'blocking': [{}], 'waived': [], 'read': ['a'], 'unread': [], 'is_empty': False, 'status': 'lisible: BLOQUÉ'}))\n"
+                             "sys.exit(1)\n")
+            given = {"script": script, "repo": "/repo", "base": "main"}
+            decided = self.run_command({**facts(), "readability": given})
+            self.assertEqual((decided["verdict"], decided["lisible"]), ("pas prêt", "lisible: BLOQUÉ"))
+            for name, wrong in [("counts copied by hand", {"blocking": 0, "waived": 0}), ("a sentence", "ok"),
+                                ("no such script", {"script": "/none", "repo": "/repo"}),
+                                ("a target it refuses", {"script": script, "repo": "/other"})]:
+                with self.subTest(name), self.assertRaises(verdict.BadInput):
+                    verdict.measure_readability(wrong)
+
+    def run_command(self, given):
+        done = subprocess.run([sys.executable, "-B", SCRIPT], input=json.dumps(given), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
 
     def test_reasons_name_what_holds_the_verdict(self):
         got = verdict.decide(facts(gate="non fait", review={"open": 2}))
@@ -111,10 +157,10 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(got["reasons"], ["e2e échoué"])
 
     def test_command_line(self):
-        ok = subprocess.run([sys.executable, "-B", SCRIPT], input=json.dumps(facts()),
+        ok = subprocess.run([sys.executable, "-B", SCRIPT], input=json.dumps({**facts(), "readability": "non fait"}),
                             capture_output=True, text=True)
         self.assertEqual(ok.returncode, 0, ok.stderr)
-        self.assertEqual(json.loads(ok.stdout)["verdict"], "prêt")
+        self.assertEqual(json.loads(ok.stdout)["verdict"], "prêt sous réserve")
         twice = json.dumps(facts()).replace(
             '"proofs": {', '"proofs": {"parcours réel": ["non fait", "x"], ', 1)
         for name, given in [("empty", "{}"), ("same proof twice", twice), ("list", "[]"),

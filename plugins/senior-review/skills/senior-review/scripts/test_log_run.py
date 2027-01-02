@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import fcntl
 import io
@@ -10,6 +11,7 @@ import unittest
 from unittest import mock
 
 import log_run
+import readable
 
 COUNTS = ["--tier", "standard", "--verdict", "approve", "--loc", "10", "--raised", "3",
           "--confirmed", "2", "--dropped-gate", "1", "--refuted-panel", "0", "--agents", "2",
@@ -32,6 +34,18 @@ class LogRunTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = os.path.join(self.tmp.name, "repo")
         os.mkdir(self.repo)
+        # Run inside a Claude Code session, `auto` would read that session's transcript
+        # and the round stamp would land in the shared temp folder.
+        env = {key: value for key, value in os.environ.items()
+               if key not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR",
+                              "SENIOR_REVIEW_PARENT_SESSION", "SENIOR_REVIEW_DELEGATED")
+               and not key.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        for patcher in (mock.patch.dict(os.environ, env, clear=True),
+                        mock.patch.object(readable, "STATE", os.path.join(self.tmp.name, "readable.json")),
+                        mock.patch.object(tempfile, "tempdir", self.tmp.name)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.journal = os.path.join(self.tmp.name, "mem", "runs.jsonl")
         sh(self.repo, "git", "init", "-q", "-b", "main")
         sh(self.repo, "git", "config", "user.email", "t@t")
@@ -39,15 +53,6 @@ class LogRunTest(unittest.TestCase):
         sh(self.repo, "git", "remote", "add", "origin", "git@gitlab.com:team/shop.git")
         self.commit("a.txt", "one\n")
         sh(self.repo, "git", "checkout", "-q", "-b", "feat")
-        # Run inside a Claude Code session, `auto` would read that session's transcript
-        # and the round stamp would land in the shared temp folder.
-        env = {key: value for key, value in os.environ.items()
-               if key not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR",
-                              "SENIOR_REVIEW_PARENT_SESSION", "SENIOR_REVIEW_DELEGATED")}
-        for patcher in (mock.patch.dict(os.environ, env, clear=True),
-                        mock.patch.object(tempfile, "tempdir", self.tmp.name)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -71,6 +76,70 @@ class LogRunTest(unittest.TestCase):
 
     def rows(self):
         return [json.loads(line) for line in self.lines()]
+
+    def write_nested_function(self, name="src/Folders.php"):
+        path = os.path.join(self.repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write("<?php\n$kept = array_map(\n    fn ($folder) => keep($folder, fn () => label(revoke($folder))),\n"
+                     "    $folders\n);\n")
+
+    def test_approve_is_refused_while_a_readability_blocker_has_no_waiver(self):
+        self.write_nested_function()
+        code, out, err = self.run_cmd("log", *COUNTS)
+        self.assertEqual(code, 2)
+        self.assertIn("1 readability blocker(s) without a waiver", err)
+        self.assertIn("BLOQUE ", out)
+        self.assertFalse(os.path.exists(self.journal))
+
+    def test_approve_after_fixes_is_refused_the_same_way(self):
+        self.write_nested_function()
+        argv = without(COUNTS, "--verdict") + ["--verdict", "approve-after-fixes"]
+        self.assertEqual(self.run_cmd("log", *argv)[0], 2)
+
+    def test_the_target_of_the_review_is_the_one_measured(self):
+        self.write_nested_function()
+        sh(self.repo, "git", "add", "-A")
+        self.assertEqual(self.run_cmd("log", *COUNTS, "--staged")[0], 2)
+        sh(self.repo, "git", "commit", "-q", "-m", "nested")
+        code, out, _ = self.run_cmd("log", *COUNTS, "--base", "main")
+        self.assertEqual(code, 2)
+        self.assertIn("lisible: BLOQUÉ · 1 bloquant(s)", out)
+
+    def test_another_verdict_is_logged_with_the_readability_counts(self):
+        self.write_nested_function()
+        argv = without(COUNTS, "--verdict") + ["--verdict", "request-changes"]
+        code, out, _ = self.run_cmd("log", *argv)
+        self.assertEqual(code, 0)
+        self.assertIn("lisible: BLOQUÉ · 1 bloquant(s)", out)
+        self.assertEqual(self.rows()[0]["readable"], {"blocking": 1, "waived": 0, "signals": 0, "tests": 0,
+                                                      "read": 1, "unread": 0})
+
+    def test_approve_passes_once_the_blocker_is_waived(self):
+        self.write_nested_function()
+        report = readable.review(argparse.Namespace(repo=self.repo, base=None, head=None, staged=False,
+                                                    state=readable.STATE))
+        with contextlib.redirect_stdout(io.StringIO()):
+            readable.main(["--state", readable.STATE, "waive", report.blocking[0].ident, "--repo", self.repo,
+                           "--reason", "the inner call is the whole point of this helper"])
+        code, out, _ = self.run_cmd("log", *COUNTS)
+        self.assertEqual(code, 0)
+        self.assertIn("DEROGE ", out)
+        self.assertEqual(self.rows()[0]["readable"]["waived"], 1)
+
+    def test_a_blocker_in_a_test_file_never_refuses_approve(self):
+        self.write_nested_function("tests/FoldersTest.php")
+        code, _, _ = self.run_cmd("log", *COUNTS)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.rows()[0]["readable"], {"blocking": 0, "waived": 0, "signals": 0, "tests": 1,
+                                                      "read": 1, "unread": 0})
+
+    def test_a_broken_readability_check_does_not_cost_the_line(self):
+        with mock.patch.object(readable, "review", side_effect=RuntimeError("boom")):
+            code, out, _ = self.run_cmd("log", *COUNTS)
+        self.assertEqual(code, 0)
+        self.assertIn("lisible: non mesuré (boom)", out)
+        self.assertIsNone(self.rows()[0]["readable"])
 
     def test_valid_line_is_appended_with_derived_fields(self):
         code, _, _ = self.run_cmd("log", *COUNTS)

@@ -41,6 +41,16 @@ Regroupe les sources citées en abrégé dans le SKILL.md, avec ce qu'elles fond
 - **Qodo, Intercom, Cursor** : un agent par dimension plutôt qu'un « God reviewer », chaque agent a un focus net et les faux positifs d'une dimension ne contaminent pas les autres.
 - **Qodo** — agents par dimension. **Snyk DeepCode** — symbolic+neural. **Atlassian Rovo** — judge + classifier.
 
+## Lisibilité du code
+Seuils de `scripts/readable.py` (`reference/readable.md`). Chiffres relus dans les textes, sauf [résumé].
+- **Buse & Weimer**, *Learning a Metric for Code Readability*, IEEE TSE 2010, 120 annotateurs : la longueur de ligne et le nombre de noms par ligne sont les deux caractéristiques les plus prédictives (96 à 100 % du pouvoir relatif) ; la longueur moyenne des noms ne prédit presque rien ; les lignes vides comptent plus que les commentaires → `long-line`, `many-names`.
+- **Johnson et al.**, ICSME 2019, 275 participants : moins d'imbrication, c'est moins de temps, plus de confiance et une meilleure compréhension ; éviter `do-while` n'a aucun effet → `deep-nesting`.
+- **Muñoz Barón, Wyrich & Wagner**, 2020, arXiv:2007.12520, environ 24 000 évaluations : la complexité cognitive suit le temps de lecture et l'avis des lecteurs, de façon mitigée la justesse → `complexity`, seuil réglé par la mesure et non repris tel quel.
+- **Hofmeister et al.**, SANER 2017, 72 professionnels : des mots entiers se lisent 19 % plus vite que des lettres ou des abréviations → `short-name`.
+- **Langhout & Aniche**, arXiv:2103.05424, 132 étudiants : conversion cachée, post-incrément dans une expression, `&&` comme flot de contrôle, accolades omises, indentation fausse donnent 2,7 à 56 fois plus d'erreurs ; le ternaire seul n'est pas significatif → `hidden-increment`, `logic-as-flow`, et `nested-ternary` ne vise que l'enchaînement.
+- **Cates et al.**, arXiv:2103.11008, 113 personnes [résumé] : une variable intermédiaire aide si elle est bien nommée, sinon elle peut gêner. **Fakhoury et al.** [résumé] : un nom trompeur alourdit la charge mentale. Lambdas : résultats partagés [résumé], l'usage professionnel conseille de nommer une fonction imbriquée → `nested-lambda`, et questions de sens laissées au relecteur.
+- **Scalabrino et al.**, IEEE TSE 2019, 63 développeurs : aucune de 121 métriques ne capture la compréhension → le script attrape les fautes connues, le sens reste au lecteur, et la dérogation existe.
+
 ## Pratiques d'ingénierie
 - **Google eng-practices** (looking-for / standard / comments / navigate) — seuil de greenlight : le changement améliore la base, pas « est parfait ».
 - **SmartBear/Cisco** — le taux de détection chute avec la taille du diff (87 % ≤100 LOC vs 28 % >1000 LOC, Propel) → découpage ≤ 300-400 LOC.
